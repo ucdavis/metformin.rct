@@ -1,0 +1,415 @@
+---
+title: "FXS Metformin Clinical Trial - ANCOVA Analyses with Treatment*Age Group Interaction"
+format:
+  docx:
+    reference-doc: landscape_template.docx
+    echo: false
+  html:
+    embed-resources: true
+    lightbox: true
+    toc: true
+    toc-depth: 3
+    echo: false
+    output-file: "metformin_ancova_age_intrxn_drug_with_overall-2026-07-14.html"
+---
+
+```{r}
+#| include: false
+#| label: setup
+
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  include = TRUE,
+  warning = FALSE,
+  message = FALSE
+)
+
+ ggplot2::theme_set(ggplot2::theme_classic())
+```
+
+```{r}
+#| label: libraries
+#| message: false
+
+# library(metformin)
+devtools::load_all()
+library(dplyr)
+library(tidyr)
+library(tibble)
+library(ggplot2)
+library(gtsummary)
+library(glmmTMB)
+library(ggtext)
+library(flextable)
+
+flextable::set_flextable_defaults(
+  theme_fun = flextable::theme_vanilla
+)
+```
+
+{{< include _data_preparation.qmd >}}
+
+```{r}
+#| label: specify-analytic-data
+#| include: false
+
+data <- met_analytic
+covariates <- c("demo_age_center", "sex", "leit3_nv_iq_center")
+strata_var = "age_group"
+strata_label = "Age Group"
+strata_levels = levels(data[[strata_var]])
+
+
+vabs_incl_motor <- FALSE
+
+demog_tbl_width = 1.25
+stratified_tbl_width = 1
+
+small_tbl_width = 1.2
+main_tbl_width = 0.61
+
+error_bar_caption = "Error bars indicate standard error."
+data_caption = c("Analysis conducted using English & French speaking participants.")
+
+data_caption_els = c("Analysis conducted using English speaking participants.")
+```
+
+```{r}
+#| label: drug-data
+#| include: false
+
+#### import drug data ####
+ucd <- read.csv(
+  "../data-ext/CTSC4328ADoubleBlind-MetforminDrugDosage_DATA_LABELS_2026-06-10_1246.csv"
+)
+canada <- readxl::read_xlsx(
+  "../data-ext/Metformin Study Drug Dose-Weight-Age report_06042026.xlsx"
+)
+
+#### process drug data ####
+ucd_drug <- ucd |> 
+  dplyr::mutate(
+    dose.max = gsub("[[:alpha:]]", "", Maximum.tolerated.daily.dose.) |> 
+      as.numeric(),
+    dose.method = gsub("[[:digit:]]", "", Maximum.tolerated.daily.dose.) |> 
+      tolower() |> 
+      trimws()
+  ) |> 
+  dplyr::mutate(
+    dplyr::across(
+      .cols = dplyr::where(is.character),
+      ~ dplyr::na_if(.x, "")
+    )
+  ) |> 
+  tidyr::fill(
+    Participant.ID..,
+    .by = FXS.STS.ID..,
+    .direction = "down"
+  ) |> 
+  dplyr::filter(
+    !is.na(Maximum.tolerated.daily.dose.)
+  ) |> 
+  dplyr::mutate(
+    max = dplyr::if_else(
+      condition = dose.method == "ml",
+      true = dose.max * 100,
+      false = dose.max
+    )
+  ) |> 
+  dplyr::rename(
+    fxs_sts_id = FXS.STS.ID..,
+    redcap_event_name = Event.Name,
+    max_dose = max
+  ) |> 
+  dplyr::select(
+    fxs_sts_id, redcap_event_name, max_dose
+  ) |> 
+  # relabel redcap_event_name to Visit 3 (not sure why it's visit 2 in redcap)
+  dplyr::mutate(
+    redcap_event_name = "Week 16 (Visit 3/Early Term)"
+  )
+
+canada_drug <- canada |> 
+  dplyr::rename(
+    fxs_sts_id = ID,
+    redcap_event_name = Visit,
+    max_dose = `Maximum Tolerated Daily Dose`
+  ) |> 
+  dplyr::select(
+    fxs_sts_id, redcap_event_name, max_dose
+  )
+
+drug_data <- dplyr::bind_rows(ucd_drug, canada_drug)
+
+#### merge with analytic data ####
+met_drug <- met_analytic |> 
+  dplyr::left_join(
+    x = _,
+    y = drug_data,
+    by = c("fxs_sts_id", "redcap_event_name")
+  ) |> 
+  dplyr::mutate(
+    weight_old = weight_kg,
+    .before = weight_kg
+  ) |> 
+  tidyr::fill(
+    weight_kg,
+    .by = fxs_sts_id,
+    .direction = "down"
+  )
+
+met_drug_analytic <- met_drug |> 
+  dplyr::select(
+    fxs_sts_id, Treatment, redcap_event_name, max_dose, demo_age, weight_kg,
+    age_group, Molecular.Category
+  ) |> 
+  dplyr::filter(
+    !is.na(max_dose)
+  ) |> 
+  dplyr::mutate(
+    max_dose_kg = max_dose / weight_kg
+  )
+
+drug_merge_data <- met_drug |> 
+  tidyr::fill(
+    weight_kg,
+    .by = fxs_sts_id,
+    .direction = "down"
+  ) |> 
+  dplyr::mutate(
+    max_dose_kg = max_dose / weight_kg
+  ) |> 
+  # take V3 data
+  dplyr::filter(redcap_event_name == "Week 16 (Visit 3/Early Term)") |> 
+  dplyr::select(
+    # vars to keep
+    fxs_sts_id, max_dose, max_dose_kg,
+    # key vars
+    demo_age_center, leit3_nv_iq_center, Site, Treatment, sex
+  )
+
+usethis::use_data(drug_merge_data, overwrite = TRUE)
+```
+
+
+{{< include _sec-ancova-age-intrxn-select-models.qmd >}}
+
+# ELS  
+
+```{r}
+#| label: fig-els-narrative
+#| fig-cap: "Relationship between Metformin dose (mg/kg) and change in ELS Narrative from baseline to week 16, stratified by age group. The fitted lines represent the predicted change in ELS Narrative from baseline to week 16 based on the ANCOVA model controlling for sex, age (centered), nonverbal IQ (centered), and number of total utterances."
+
+nar_dose_p <- ancova_drug_corr(
+  obj = els_ancova_intrxn$`Narrative NDW50`$delta,
+  drug_data = drug_merge_data,
+  outcome_label = "ELS Narrative",
+  y_mult = 1.75
+)
+
+nar_dose_p
+```
+
+```{r}
+#| label: fig-els-conversation
+#| fig-cap: "Relationship between Metformin dose (mg/kg) and change in ELS Conversation from baseline to week 16, stratified by age group. The fitted lines represent the predicted change in ELS Conversation from baseline to week 16 based on the ANCOVA model controlling for sex, age (centered), nonverbal IQ (centered), and number of total utterances."
+
+con_dose_p <- ancova_drug_corr(
+  obj = els_ancova_intrxn$`Conversation NDW50`$delta,
+  drug_data = drug_merge_data,
+  outcome_label = "ELS Conversation",
+  y_mult = 1.75
+)
+
+con_dose_p
+```
+# ABC
+
+```{r}
+#| label: fig-abc-comp
+#| fig-cap: "Relationship between Metformin dose (mg/kg) and change in ABC Composite Score from baseline to week 16, stratified by age group. The fitted lines represent the predicted change in ABC Composite Score from baseline to week 16 based on the ANCOVA model controlling for sex, age (centered), and nonverbal IQ (centered)."
+
+abc_comp_dose_p <- ancova_drug_corr(
+  obj = abc_ancova_intrxn$`Composite Score`$delta,
+  drug_data = drug_merge_data,
+  outcome_label = "ABC Composite Score",
+  y_mult = 3
+)
+
+abc_comp_dose_p
+```
+
+```{r}
+#| label: fig-abc-irritability
+#| fig-cap: "Relationship between Metformin dose (mg/kg) and change in ABC Irritability Score from baseline to week 16, stratified by age group. The fitted lines represent the predicted change in ABC Irritability Score from baseline to week 16 based on the ANCOVA model controlling for sex, age (centered), and nonverbal IQ (centered)."
+
+abc_irritability_dose_p <- ancova_drug_corr(
+  obj = abc_ancova_intrxn$Irritability$delta,
+  drug_data = drug_merge_data,
+  outcome_label = "Irritability",
+  y_mult = 3.5
+)
+
+abc_irritability_dose_p
+```
+
+```{r}
+#| label: fig-abc-lethargy
+#| fig-cap: "Relationship between Metformin dose (mg/kg) and change in ABC Socially Unresponsive / Lethargic Score from baseline to week 16, stratified by age group. The fitted lines represent the predicted change in ABC Socially Unresponsive / Lethargic Score from baseline to week 16 based on the ANCOVA model controlling for sex, age (centered), and nonverbal IQ (centered)."
+
+abc_lethargy_dose_p <- ancova_drug_corr(
+  obj = abc_ancova_intrxn$`Socially Unresponsive / Lethargic`$delta,
+  drug_data = drug_merge_data,
+  outcome_label = "Socially Unresponsive / Lethargic",
+  y_mult = 3.25
+)
+
+abc_lethargy_dose_p
+```
+
+```{r}
+#| label: fig-abc-hyperactivity
+#| fig-cap: "Relationship between Metformin dose (mg/kg) and change in ABC Hyperactivity Score from baseline to week 16, stratified by age group. The fitted lines represent the predicted change in ABC Hyperactivity Score from baseline to week 16 based on the ANCOVA model controlling for sex, age (centered), and nonverbal IQ (centered)."
+
+abc_hyperactivity_dose_p <- ancova_drug_corr(
+  obj = abc_ancova_intrxn$Hyperactivity$delta,
+  drug_data = drug_merge_data,
+  outcome_label = "Hyperactivity",
+  y_mult = 3
+)
+
+abc_hyperactivity_dose_p
+```
+
+# ADAMS
+
+```{r}
+#| label: fig-adams-obsessive
+#| fig-cap: "Relationship between Metformin dose (mg/kg) and change in ADAMS Obsessive/Compulsive Behavior Total from baseline to week 16, stratified by age group. The fitted lines represent the predicted change in ADAMS Obsessive/Compulsive Behavior Total Score from baseline to week 16 based on the ANCOVA model controlling for sex, age (centered), and nonverbal IQ (centered)."
+
+adams_obsess_dose_p <- ancova_drug_corr(
+  obj = adams_ancova_intrxn$`Obsessive/Compulsive Behavior Total`$delta,
+  drug_data = drug_merge_data,
+  outcome_label = "Obsessive/Compulsive Behavior Total",
+  y_mult = 5
+)
+
+adams_obsess_dose_p
+```
+
+# Peds QL
+
+```{r}
+#| label: fig-pql-school
+#| fig-cap: "Relationship between Metformin dose (mg/kg) and change in PedsQL School Functioning from baseline to week 16, stratified by age group. The fitted lines represent the predicted change in PedsQL School Functioning from baseline to week 16 based on the ANCOVA model controlling for sex, age (centered), and nonverbal IQ (centered)."
+
+pql_school_dose_p <- ancova_drug_corr(
+  obj = pql_ancova_intrxn$`School Functioning`$delta,
+  drug_data = drug_merge_data,
+  outcome_label = "School Functioning",
+  y_mult = 1.65
+)
+
+pql_school_dose_p
+```
+
+# CSHQ
+
+```{r}
+#| label: fig-cshq
+#| fig-cap: "Relationship between Metformin dose (mg/kg) and change in CSHQ Total Sleep Disturbance Score from baseline to week 16, stratified by age group. The fitted lines represent the predicted change in CSHQ Total Sleep Disturbance Score from baseline to week 16 based on the ANCOVA model controlling for sex, age (centered), and nonverbal IQ (centered)."
+
+cshq_dose_p <- ancova_drug_corr(
+  obj = cshq_ancova_intrxn$`Total Sleep Disturbance`$delta,
+  drug_data = drug_merge_data,
+  outcome_label = "Total Sleep Disturbance",
+  y_mult = 2.25
+)
+
+cshq_dose_p
+```
+
+# Vineland
+
+```{r}
+#| label: fig-vabs-comm-raw
+#| fig-cap: "Relationship between Metformin dose (mg/kg) and change in Vineland Community Raw Score from baseline to week 16, stratified by age group. The fitted lines represent the predicted change in Vineland Community Raw Score from baseline to week 16 based on the ANCOVA model controlling for sex, age (centered), and nonverbal IQ (centered)."
+
+vabs_community_dose_p <- ancova_drug_corr(
+  obj = vabs_ancova_intrxn$`Community Raw Score`$delta,
+  drug_data = drug_merge_data,
+  outcome_label = "Community Raw Score",
+  y_mult = 2
+)
+
+vabs_community_dose_p
+```
+
+```{r}
+#| label: export-figures
+#| include: false
+
+# save els_nar_dose_p
+ggsave(
+  filename = "figures/els_narrative_dose.tiff",
+  plot = nar_dose_p,
+  width = 6, height = 4, units = "in", dpi = 600
+)
+
+# save els_con_dose_p
+ggsave(
+  filename = "figures/els_conversation_dose.tiff",
+  plot = con_dose_p,
+  width = 6, height = 4, units = "in", dpi = 600
+)
+# save abc_comp_dose_p
+ggsave(
+  filename = "figures/abc_composite_score_dose.tiff",
+  plot = abc_comp_dose_p,
+  width = 6, height = 4, units = "in", dpi = 600
+)
+# save abc_irritability_dose_p
+ggsave(
+  filename = "figures/abc_irritability_dose.tiff",
+  plot = abc_irritability_dose_p,
+  width = 6, height = 4, units = "in", dpi = 600
+)
+# save abc_lethargy_dose_p
+ggsave(
+  filename = "figures/abc_lethargy_dose.tiff",
+  plot = abc_lethargy_dose_p,
+  width = 6, height = 4, units = "in", dpi = 600
+)
+# save abc_hyperactivity_dose_p
+ggsave(
+  filename = "figures/abc_hyperactivity_dose.tiff",
+  plot = abc_hyperactivity_dose_p,
+  width = 6, height = 4, units = "in", dpi = 600
+)
+# save adams_obsess_dose_p
+ggsave(
+  filename = "figures/adams_obsessive_dose.tiff",
+  plot = adams_obsess_dose_p,
+  width = 6, height = 4, units = "in", dpi = 600
+)
+# save pql_school_dose_p
+ggsave(
+  filename = "figures/pql_school_dose.tiff",
+  plot = pql_school_dose_p,
+  width = 6, height = 4, units = "in", dpi = 600
+)
+# save cshq_dose_p
+ggsave(
+  filename = "figures/cshq_dose.tiff",
+  plot = cshq_dose_p,
+  width = 6, height = 4, units = "in", dpi = 600
+)
+# save vabs_community_dose_p
+ggsave(
+  filename = "figures/vineland_community_dose.tiff",
+  plot = vabs_community_dose_p,
+  width = 6, height = 4, units = "in", dpi = 600
+)
+```
+

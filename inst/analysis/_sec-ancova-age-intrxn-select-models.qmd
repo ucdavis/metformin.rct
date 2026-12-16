@@ -1,0 +1,285 @@
+<!-- ## Run for: -->
+<!-- ## ESL NAR, ELS CON,  -->
+<!-- ## ABC Composite Score, ABC Irritability, ABC Social, ABC Hyper, -->
+<!-- ## ADAMS Obsessive -->
+<!-- ## PedsQL School Functioning -->
+<!-- ## CSHQ -->
+<!-- ## Vineland: Community Raw Score -->
+
+```{r}
+#| label: els-ancova-interaction
+#| include: false
+
+els_var <- c("nar_ndw50_a", "con_ndw50_a")
+els_label <- c(
+  "Narrative NDW50",
+  "Conversation NDW50"
+)
+els_covariates <- c("nar_totnumut_a", "con_totnumut_a")
+names(els_label) = els_var
+names(els_covariates) = els_var
+
+# fit ANCOVA models with Treatment*Age Group interaction
+els_ancova_intrxn <- lapply(
+  els_var,
+  function(x) fit_ancova_interaction(
+    dataset = data,
+    outcome = x,
+    outcome_label = els_label[x],
+    covariates = els_covariates[x] |> unname(),
+    strata_var = strata_var,
+    strata_label = strata_label
+  )
+)
+names(els_ancova_intrxn) <- els_label
+
+# extract tables from fit_ancova_interaction output
+els_ancova_intrxn_summary <- dplyr::bind_rows(
+  lapply(
+    names(els_ancova_intrxn),
+    function(x) {
+      els_ancova_intrxn[[x]]$tbl
+    }
+  )
+)
+```
+
+```{r}
+#| label: abc-ancova-interaction
+#| include: false
+
+abc_var <- c("abc_comp_rev", met_cols[grepl("ss_", met_cols)])
+abc_label <- c(
+  "Composite Score", "Irritability", "Socially Unresponsive / Lethargic",
+  "Stereotypy", "Hyperactivity", "Inappropriate Speech", "Social Avoidance"
+)
+
+names(abc_label) = abc_var
+
+# fit ANCOVA models with Treatment*Age Group interaction
+abc_ancova_intrxn <- lapply(
+  abc_var,
+  function(x) fit_ancova_interaction(
+    dataset = data,
+    outcome = x,
+    outcome_label = abc_label[x],
+    covariates = NULL,
+    strata_var = strata_var,
+    strata_label = strata_label
+  )
+)
+names(abc_ancova_intrxn) <- abc_label
+
+# extract tables from fit_ancova_interaction output
+abc_ancova_intrxn_summary <- dplyr::bind_rows(
+  lapply(
+    names(abc_ancova_intrxn),
+    function(x) {
+      abc_ancova_intrxn[[x]]$tbl
+    }
+  )
+)
+```
+
+```{r}
+#| label: adams-ancova-interaction
+#| include: false
+
+adams_var <- c("adams_manic", "adams_depress", "adams_avoid", "adams_anxious",
+               "adams_obsess")
+adams_label <- c(
+  "Manic/Hyperactive Behavior Total", "Depressed Mood Total",
+  "Social Avoidance Total", "General Anxiety Total",
+  "Obsessive/Compulsive Behavior Total"
+)
+
+names(adams_label) = adams_var
+
+# fit ANCOVA models with Treatment*Age Group interaction
+adams_ancova_intrxn <- lapply(
+  adams_var,
+  function(x) fit_ancova_interaction(
+    dataset = data,
+    outcome = x,
+    outcome_label = adams_label[x],
+    covariates = NULL,
+    strata_var = strata_var,
+    strata_label = strata_label
+  )
+)
+names(adams_ancova_intrxn) <- adams_label
+
+# extract tables from fit_ancova_interaction output
+adams_ancova_intrxn_summary <- dplyr::bind_rows(
+  lapply(
+    names(adams_ancova_intrxn),
+    function(x) {
+      adams_ancova_intrxn[[x]]$tbl
+    }
+  )
+)
+```
+
+```{r}
+#| label: pql-ancova-interaction
+#| include: false
+
+pql_var <- c("pql_pf_tot", "pql_ef_tot", "pql_socf_tot", "pql_schf_tot", "pql_overall")
+pql_label <- c(
+  "Physical Functioning", "Emotional Functioning",
+  "Social Functioning", "School Functioning", "Overall"
+)
+
+names(pql_label) = pql_var
+
+# fit ANCOVA models with Treatment*Age Group interaction
+pql_ancova_intrxn <- lapply(
+  pql_var,
+  function(x) fit_ancova_interaction(
+    dataset = data,
+    outcome = x,
+    outcome_label = pql_label[x],
+    covariates = NULL,
+    strata_var = strata_var,
+    strata_label = strata_label
+  )
+)
+names(pql_ancova_intrxn) <- pql_label
+
+# extract tables from fit_ancova_interaction output
+pql_ancova_intrxn_summary <- dplyr::bind_rows(
+  lapply(
+    names(pql_ancova_intrxn),
+    function(x) {
+      pql_ancova_intrxn[[x]]$tbl
+    }
+  )
+)
+```
+
+```{r}
+#| label: cshq-ancova-interaction
+#| include: false
+
+cshq_var <- c("cshq_ts")
+cshq_label <- c("Total Sleep Disturbance")
+
+names(cshq_label) = cshq_var
+
+# fit ANCOVA models with Treatment*Age Group interaction
+cshq_ancova_intrxn <- lapply(
+  cshq_var,
+  function(x) fit_ancova_interaction(
+    dataset = data,
+    outcome = x,
+    outcome_label = cshq_label[x],
+    covariates = NULL,
+    strata_var = strata_var,
+    strata_label = strata_label
+  )
+)
+names(cshq_ancova_intrxn) <- cshq_label
+
+# extract tables from fit_ancova_interaction output
+cshq_ancova_intrxn_summary <- dplyr::bind_rows(
+  lapply(
+    names(cshq_ancova_intrxn),
+    function(x) {
+      cshq_ancova_intrxn[[x]]$tbl
+    }
+  )
+)
+```
+
+```{r}
+#| label: vabs-ancova-interaction
+#| include: false
+
+if (!vabs_incl_motor) {
+  vabs_var <- c(
+    "vabs3_rc_rs", "vabs3_ec_rs", "vabs3_wc_rs",
+    "vabs3_pd_rs", "vabs3_dd_rs",
+    "vabs3_cd_rs", "vabs3_is_rs",
+    "vabs3_ps_rs", "vabs3_cs_rs",
+    "vabs3_ac_ss", "vabs3_c_ss", "vabs3_dl_ss", "vabs3_s_ss"
+  )
+  vabs_label <- c(
+    "Receptive Raw Score",
+    "Expressive Raw Score",
+    "Written Raw Score",
+    "Personal Raw Score",
+    "Domestic Raw Score",
+    "Community Raw Score",
+    "Interpersonal Relationships Raw Score",
+    "Play & Leisure Time Raw Score",
+    "Coping Skills Raw Score",
+    "Adaptive Behavior Composite Standard Score",
+    "Communication Standard Score",
+    "Daily Living Skills Standard Score",
+    "Socialization Standard Score"
+  )
+  names(vabs_label) = vabs_var
+
+  # Raw variables: 1-9
+  # Standard variables: 10, 11, 12, 13
+  raw_vars <- vabs_var[c(1:9)]
+  standard_vars <- vabs_var[c(10, 11, 12, 13)]
+} else {
+  vabs_var <- c(
+    "vabs3_rc_rs", "vabs3_ec_rs", "vabs3_wc_rs",
+    "vabs3_pd_rs", "vabs3_dd_rs",
+    "vabs3_cd_rs", "vabs3_is_rs",
+    "vabs3_ps_rs", "vabs3_cs_rs",
+    "vabs3_gc_rs", "vabs3_fc_rs",
+    "vabs3_ac_ss", "vabs3_c_ss", "vabs3_dl_ss", "vabs3_s_ss", "vabs3_ms_ss"
+  )
+  vabs_label <- c(
+    "Receptive Raw Score",
+    "Expressive Raw Score",
+    "Written Raw Score",
+    "Personal Raw Score",
+    "Domestic Raw Score",
+    "Community Raw Score",
+    "Interpersonal Relationships Raw Score",
+    "Play & Leisure Time Raw Score",
+    "Coping Skills Raw Score",
+    "Gross Motor Raw Score",
+    "Fine Motor Raw Score",
+    "Adaptive Behavior Composite Standard Score",
+    "Communication Standard Score",
+    "Daily Living Skills Standard Score",
+    "Socialization Standard Score",
+    "Motor Skills Standard Score"
+  )
+  names(vabs_label) = vabs_var
+
+  # Raw variables: 1-11
+  # Standard variables: 12, 13, 14, 15, 16
+  raw_vars <- vabs_var[c(1:11)]
+  standard_vars <- vabs_var[c(12, 13, 14, 15, 16)]
+}
+
+# fit ANCOVA models with Treatment*Age Group interaction
+vabs_ancova_intrxn <- lapply(
+  vabs_var,
+  function(x) fit_ancova_interaction(
+    dataset = data,
+    outcome = x,
+    outcome_label = vabs_label[x],
+    covariates = NULL,
+    strata_var = strata_var,
+    strata_label = strata_label
+  )
+)
+names(vabs_ancova_intrxn) <- vabs_label
+
+# extract tables from fit_ancova_interaction output
+vabs_ancova_intrxn_summary <- dplyr::bind_rows(
+  lapply(
+    names(vabs_ancova_intrxn),
+    function(x) {
+      vabs_ancova_intrxn[[x]]$tbl
+    }
+  )
+)
+```
