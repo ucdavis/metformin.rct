@@ -117,7 +117,7 @@ ancova_drug_corr <- function(
     ggplot2::aes(x = x, y = y, group = strata, color = strata, shape = strata) +
     # put annotations down as the base layer, should let point lie above it
     ggplot2::annotate(
-      "richtext",
+      ggtext::GeomRichtext,
       x = min(c(point_data$x, line_data$x)), y = max(point_data$y) * y_mult,
       label = slope_annotation,
       hjust = 0, vjust = 1,
