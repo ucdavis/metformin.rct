@@ -1,0 +1,1690 @@
+---
+title: "FXS Metformin Clinical Trial - Figures"
+format:
+  docx:
+    echo: false
+  html:
+    embed-resources: true
+    lightbox: true
+    toc: true
+    toc-depth: 3
+    echo: false
+crossref:
+  subref-labels: alpha A
+  custom:
+    - kind: float
+      key: suppfig
+      reference-prefix: Figure S
+      space-before-numbering: false
+    - kind: float
+      key: supptbl
+      reference-prefix: Table S
+      space-before-numbering: false
+---
+
+```{r}
+#| include: false
+#| label: setup
+
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  include = TRUE,
+  warning = FALSE
+)
+
+ggplot2::theme_set(ggplot2::theme_classic())
+```
+
+```{r}
+#| label: libraries
+#| message: false
+
+devtools::load_all()
+library(dplyr)
+library(tidyr)
+library(flextable)
+library(glue)
+library(openxlsx2)
+library(flexlsx)
+
+flextable::set_flextable_defaults(
+  theme_fun = flextable::theme_vanilla
+)
+```
+
+```{r}
+#| label: load-results
+#| include: false
+
+ancova_results <- readRDS(
+  "metformin_all_data_ancova_model_results_tables.rds"
+)
+age_results    <- readRDS(
+  "metformin_all_data_age_interaction_ancova_model_results_tables.rds"
+)
+mol_results    <- readRDS(
+  "metformin_molecular_interaction_ancova_model_results_tables.rds"
+)
+
+# Instruments to include in combined summary (CGI excluded per reporting convention)
+instruments <- c(
+  "ELS", "BMI", "ABC", "ADAMS", "PedsQL", "CSHQ",
+  "SNAP-IV", "VAS", "Vineland", "Biomarkers", "Toolbox", "Eye Tracking"
+)
+```
+
+```{r}
+#| label: build-summary-table
+#| include: false
+
+# --- Pooled results ---
+pooled_tbl <- dplyr::bind_rows(
+  lapply(instruments, function(inst) {
+    ancova_results[[inst]] |>
+      dplyr::select(Outcome, n_p, n_m, contrast_mean, contrast_ci, contrast_p) |>
+      dplyr::mutate(Instrument = inst, .before = 1) |> 
+      dplyr::filter(
+        !(
+          Instrument == "Vineland" & stringr::str_detect(Outcome, "Scale Score")
+          )
+      )
+  })
+) |> 
+  dplyr::mutate(
+    Outcome = ifelse(
+      Outcome == "Written  Raw Score",
+      "Written Raw Score",
+      Outcome
+    )
+  )
+
+# --- Age interaction results: pivot to one row per outcome ---
+age_tbl <- dplyr::bind_rows(
+  lapply(instruments, function(inst) {
+    age_results[[inst]] |>
+      dplyr::select(
+        Outcome, strata_label,
+        contrast_mean, contrast_ci, interaction_p
+      ) |>
+      dplyr::mutate(Instrument = inst, .before = 1)
+  })
+) |>
+  tidyr::pivot_wider(
+    id_cols = c(Instrument, Outcome, interaction_p),
+    names_from = strata_label,
+    values_from = c(contrast_mean, contrast_ci),
+    names_glue = "{strata_label}_{.value}"
+  ) |>
+  dplyr::rename(
+    age_interaction_p    = interaction_p,
+    contrast_mean_age611 = `Age 6-11_contrast_mean`,
+    contrast_ci_age611   = `Age 6-11_contrast_ci`,
+    contrast_mean_age12  = `Age 12+_contrast_mean`,
+    contrast_ci_age12    = `Age 12+_contrast_ci`
+  )
+
+# --- Molecular interaction results: pivot to one row per outcome ---
+mol_tbl <- dplyr::bind_rows(
+  lapply(instruments, function(inst) {
+    mol_results[[inst]] |>
+      dplyr::select(
+        Outcome, strata_label,
+        contrast_mean, contrast_ci, interaction_p
+      ) |>
+      dplyr::mutate(Instrument = inst, .before = 1)
+  })
+) |>
+  tidyr::pivot_wider(
+    id_cols = c(Instrument, Outcome, interaction_p),
+    names_from = strata_label,
+    values_from = c(contrast_mean, contrast_ci),
+    names_glue = "{strata_label}_{.value}"
+  ) |>
+  dplyr::rename(
+    mol_interaction_p    = interaction_p,
+    contrast_mean_full   = Full_contrast_mean,
+    contrast_ci_full     = Full_contrast_ci,
+    contrast_mean_mosaic = Mosaic_contrast_mean,
+    contrast_ci_mosaic   = Mosaic_contrast_ci
+  )
+
+# --- Join all three and reorder columns ---
+summary_tbl <- pooled_tbl |>
+  dplyr::left_join(age_tbl, by = c("Instrument", "Outcome")) |>
+  dplyr::left_join(mol_tbl, by = c("Instrument", "Outcome")) |>
+  dplyr::select(
+    Instrument, Outcome,
+    n_p, n_m,
+    contrast_mean, contrast_ci, contrast_p,
+    contrast_mean_age611, contrast_ci_age611,
+    contrast_mean_age12, contrast_ci_age12,
+    age_interaction_p,
+    contrast_mean_full, contrast_ci_full,
+    contrast_mean_mosaic, contrast_ci_mosaic,
+    mol_interaction_p
+  )
+```
+
+```{r}
+#| label: forest-data-prep
+#| include: false
+
+flipped_labs <- c("Metformin", "Placebo")
+# pivot summary table to long format for forest plot
+forest_data <- summary_tbl |>
+  dplyr::select(
+    Instrument, Outcome,
+    contrast_mean, contrast_ci,
+    contrast_mean_age611, contrast_ci_age611,
+    contrast_mean_age12, contrast_ci_age12
+    # contrast_mean_full, contrast_ci_full,
+    # contrast_mean_mosaic, contrast_ci_mosaic
+  ) |> 
+  dplyr::rename(
+    all_mean = contrast_mean,
+    all_ci   = contrast_ci,
+    age611_mean = contrast_mean_age611,
+    age611_ci   = contrast_ci_age611,
+    age12_mean = contrast_mean_age12,
+    age12_ci   = contrast_ci_age12
+    # full_mean  = contrast_mean_full,
+    # full_ci    = contrast_ci_full,
+    # mosaic_mean = contrast_mean_mosaic,
+    # mosaic_ci   = contrast_ci_mosaic
+  ) |> 
+  tidyr::pivot_longer(
+    cols = c(dplyr::ends_with("_mean"), 
+             dplyr::ends_with("_ci")),
+    names_to = c("Analysis", ".value"),
+    names_sep = "_"
+  ) |> 
+  dplyr::mutate(
+    Analysis = dplyr::case_when(
+      Analysis == "all"    ~ "All",
+      Analysis == "age611" ~ "Age 6-11",
+      Analysis == "age12"  ~ "Age 12+",
+      # Analysis == "full"   ~ "Full",
+      # Analysis == "mosaic" ~ "Mosaic",
+      TRUE ~ NA_character_
+    ),
+    Instrument = factor(Instrument, levels = instruments),
+    ci_split = gsub("[()]", "", ci)
+  ) |> 
+  tidyr::separate(
+    ci_split, into = c("low", "hi"), sep = ","
+  ) |> 
+  dplyr::mutate(
+    # convert estimates and conf ints to numeric
+    dplyr::across(
+      .cols = c(mean, low, hi),
+      .fns = ~ as.numeric(.x)
+    ),
+    # determine significance using conf int
+    sig = dplyr::case_when(
+      (low < 0 & hi < 0) | (low > 0 & hi > 0) ~ "Yes",
+      TRUE ~ "No"
+    ),
+    # remove NDW50 from outcome
+    Outcome = gsub(" NDW50", "", Outcome)
+  ) |> 
+  dplyr::mutate(
+    any.sig = ifelse(any(sig == "Yes"), "Yes", "No"),
+    .by = c(Instrument, Outcome)
+  ) |> 
+  dplyr::rename(
+    Estimate = mean
+  )
+
+forest_data_all <- forest_data |> 
+  dplyr::filter(Analysis == "All")
+forest_data_stratified <- forest_data |> 
+  dplyr::filter(Analysis != "All")
+
+## panels for figure 2
+forest_primary_all <- forest_data_all |>
+  dplyr::filter(Instrument == "ELS") |>
+  dplyr::select(Instrument, Outcome, Analysis, Estimate, low, hi) |> 
+  plot_composite_forest(grouped = FALSE)
+
+forest_abc_all <- forest_data |> 
+  dplyr::filter(
+    Instrument %in% c("ABC"), any.sig == "Yes"
+  ) |>
+  dplyr::filter(
+    Analysis == "All"
+  ) |> 
+  dplyr::select(Instrument, Outcome, Analysis, Estimate, low, hi) |>
+  plot_composite_forest(arrow_labs = flipped_labs, max_mult = 10)
+
+forest_adams_all <- forest_data |> 
+  dplyr::filter(
+    Instrument %in% c("ADAMS"), any.sig == "Yes"
+  ) |>
+  dplyr::filter(
+    Analysis == "All"
+  ) |> 
+  dplyr::mutate(
+    Outcome = gsub(" Total", "", Outcome)
+  ) |> 
+  dplyr::select(Instrument, Outcome, Analysis, Estimate, low, hi) |>
+  plot_composite_forest(arrow_labs = flipped_labs, max_mult = 7)
+
+## panels for figure 3
+forest_els_age <- forest_data_stratified |>
+  dplyr::filter(Instrument == "ELS") |>
+  dplyr::select(Instrument, Outcome, Analysis, Estimate, low, hi) |> 
+  plot_composite_forest()
+
+forest_abc_age <- forest_data_stratified |> 
+  dplyr::filter(
+    Instrument %in% c("ABC"), any.sig == "Yes"
+  ) |>
+  dplyr::select(Instrument, Outcome, Analysis, Estimate, low, hi) |>
+  plot_composite_forest(arrow_labs = flipped_labs)
+
+forest_pql <- forest_data |> 
+  dplyr::filter(
+    Instrument %in% c("PedsQL"), any.sig == "Yes"
+  ) |>
+  dplyr::select(Instrument, Outcome, Analysis, Estimate, low, hi) |>
+  plot_composite_forest()
+
+## panels for figure 4
+forest_bmi <- forest_data |> 
+  dplyr::filter(
+    Instrument %in% c("BMI"), any.sig == "Yes"
+  ) |>
+  dplyr::select(Instrument, Outcome, Analysis, Estimate, low, hi) |>
+  plot_composite_forest(arrow_labs = flipped_labs)
+
+forest_cshq <- forest_data |> 
+  dplyr::filter(
+    Instrument %in% c("CSHQ"), any.sig == "Yes"
+  ) |>
+  dplyr::select(Instrument, Outcome, Analysis, Estimate, low, hi) |>
+  plot_composite_forest(arrow_labs = flipped_labs)
+
+```
+
+
+```{r}
+#| label: assign-fig-captions
+#| include: false
+
+fig1_cap <- paste0(
+  "CONSORT diagram. Enrollment: the study team screened 154 individuals with FXS. ",
+  "Allocation: 125 individuals were consented and randomly assigned to metformin (n=64) ",
+  "or placebo (n=61). Follow-up: in the metformin group, one participant withdrew owing ",
+  "to relocation, one could not swallow capsules and one had sleep issues; in the placebo ",
+  "group, one withdrew owing to abdominal pain and one could not swallow capsules. ",
+  "Primary efficacy analysis: in the metformin group, 51 participants completed ELS narration ",
+  "and 54 completed ELS conversation; in the placebo group, 50 completed ELS narration and ",
+  "54 completed ELS conversation."
+)
+
+fig2_cap <- paste0(
+  "Effect of metformin in the overall cohort. Squares represent ",
+  "covariate-adjusted least-squares mean differences in change from baseline ",
+  "to week 16 (metformin minus placebo); error bars denote   95% confidence ",
+  "intervals and  the dashed line indicates no difference. Estimates were ",
+  "derived from  ANCOVAmodels adjusted for age, sex, baseline nonverbal IQ, ",
+  "study site and baseline value (and talkativeness for ELS). a, ELS number ",
+  "of different words in narration (n=101 participants; p=0.27) and ",
+  "conversation (n=108; p=0.58); primary outcomes were tested at two-sided ",
+  "alpha = 0.025. b, Aberrant Behavior Checklist FXS (ABC) composite (n=112), ",
+  "irritability (n= 114), socially unresponsive/lethargic (n= 112) and ",
+  "hyperactivity (n= 115) scores. c, Anxiety, Depression and ",
+  "Mood Scale (ADAMS) depressed mood (n= 109), social avoidance (n=110) ",
+  "and obsessive/compulsive behavior (n= 109) scores. Panels b and c are ",
+  "exploratory secondary outcomes tested at alpha = 0.05 without adjustment ",
+  "for multiple comparisons. Source data are provided as a Source Data file."
+)
+
+fig3_cap <- paste0(
+  "Age-stratified effects of metformin in children aged 6–11 years and ",
+  "participants aged 12 years and older. Squares represent show the ",
+  "covariate-adjusted least-squares mean differences in change from baseline ",
+  "to week 16 (metformin minus placebo); and error bars denote show the ",
+  "95% confidence intervals and ; the dashed line indicates marks no ",
+  "difference. Estimates were derived from Differences were estimated by ",
+  "ANCOVA models adjusted for age, sex, baseline nonverbal IQ, study site and ",
+  "baseline value (and talkativeness for ELS).  Post hoc ANCOVA models ",
+  "included treatment, age group and their interaction, adjusted for baseline ",
+  "nonverbal IQ, study site and baseline value (and talkativeness for ELS). ",
+  "a, ELS narration and conversation by age group (narration, 6–11 years n=38). ",
+  "b, ABC composite (6–11 years n=44), irritability (n=45), ",
+  "socially unresponsive/lethargic (n=44) and hyperactivity (n=46) scores ",
+  "by age group. c, Pediatric Quality of Life (PedsQL) school functioning in ",
+  "all participants and by age group (6–11 years n=46). Source data are ",
+  "provided as a Source Data file."
+)
+
+fig4_cap <- paste0(
+  "Age-stratified effects of metformin on body mass index and sleep. Squares ",
+  "represent show the covariate-adjusted least-squares mean differences in ",
+  "change from baseline to week 16 (metformin minus placebo); and error bars ",
+  "denote show the 95% confidence intervals and ; the dashed line indicates ",
+  "marks no difference. Estimates were derived from Differences were estimated ",
+  "by ANCOVAmodels adjusted for age, sex, baseline nonverbal IQ, study site ",
+  "and baseline value (and talkativeness for ELS). Post hoc ANCOVA models ",
+  "included treatment, age group and their interaction, adjusted for ",
+  "baseline nonverbal IQ, study site and baseline value. 3.a, ",
+  "Body mass index (BMI) in all participants and by age group ",
+  "(12 years and older n=65). b, Children’s Sleep Habits Questionnaire (CSHQ) ",
+  "total sleep disturbance in all participants and by age group ",
+  "(12 years and older n=68). Source data are provided as a Source Data file."
+)
+
+fig1_cap_word <- 92
+fig2_cap_word <- 148
+fig3_cap_word <- 163
+fig4_cap_word <- 139
+
+
+fig_width <- 180
+fig1_height <- ifelse(
+  fig1_cap_word < 50, 
+  225, 
+  ifelse(
+    fig1_cap_word < 150, 
+    210, 
+    185
+  )
+)
+
+fig2_height <- ifelse(
+  fig2_cap_word < 50, 
+  225, 
+  ifelse(
+    fig2_cap_word < 150, 
+    210, 
+    185
+  )
+)
+
+fig3_height <- ifelse(
+  fig3_cap_word < 50, 
+  225, 
+  ifelse(
+    fig3_cap_word < 150, 
+    210, 
+    185
+  )
+)
+
+fig4_height <- ifelse(
+  fig4_cap_word < 50, 
+  225, 
+  ifelse(
+    fig4_cap_word < 150, 
+    210, 
+    185
+  )
+)
+
+# convert width/height from mm to inches
+fig_width <- fig_width / 25.4
+fig1_height <- fig1_height / 25.4
+fig2_height <- fig2_height / 25.4
+fig3_height <- fig3_height / 25.4
+fig4_height <- fig4_height / 25.4
+```
+
+# Main Figures
+
+```{r}
+#| label: fig-1-consort
+#| fig-cap: !expr fig1_cap
+#| fig-height: !expr fig1_height
+#| fig-width: !expr fig_width
+
+# Box positions and text. Using ggplot2 keeps the diagram compatible with
+# both the HTML and Word outputs from this document.
+consort_boxes <- tibble::tribble(
+  ~box,              ~xmin, ~xmax, ~ymin, ~ymax, ~label,
+  "assessed",          4.3,   7.7,   9.125, 9.675, "154 Assessed for eligibility",
+  "excluded",          8.5,  12.0,   7.65,  8.65, paste0(
+    "29 Excluded\n",
+    "    - Did not meet inclusion\n",
+    "      criteria (n = 19)\n",
+    "    - Declined to participate (n = 6)\n",
+    "    - Other reasons (n = 4)"
+  ),
+  "randomized",        4.7,   7.3,   6.65,  7.15, "125 Randomized",
+  "metformin",         0.95,  5.05,  5.05,  5.5,
+    "64 Allocated to Metformin and\nreceived allocated intervention",
+  "placebo",           6.95, 11.05,  5.05,  5.5,
+    "61 Allocated to Placebo and\nreceived allocated intervention",
+  "metformin_lost",    0.95,  5.05,  3.25,  4.25, paste0(
+    "1 Lost to follow-up (relocation)\n\n",
+    "2 Discontinued intervention\n",
+    "    - Could not swallow capsules (n = 1)\n",
+    "    - Sleep issue (n = 1)"
+  ),
+  "placebo_lost",      6.95, 11.05,  3.25,  4.25, paste0(
+    "0 Lost to follow-up\n\n",
+    "2 Discontinued intervention\n",
+    "    - Abdominal pain (n = 1)\n",
+    "    - Could not swallow capsules (n = 1)"
+  ),
+  "metformin_analyzed", 0.95, 5.05,  0.55,  2.35, paste0(
+    "Analyzed for primary outcomes:\n",
+    "51 ELS narrative\n",
+    "    - 10 Excluded (noncompliant)\n\n",
+    "54 ELS conversation\n",
+    "    - 7 Excluded (noncompliant)\n\n",
+    "Analyze:\n",
+    "61 for safety data\n",
+    "61 for secondary outcomes"
+  ),
+  "placebo_analyzed",   6.95, 11.05, 0.55,  2.35, paste0(
+    "Analyzed for primary outcomes:\n",
+    "50 ELS narrative\n",
+    "    - 9 Excluded (noncompliant)\n\n",
+    "54 ELS conversation\n",
+    "    - 5 Excluded (noncompliant)\n\n",
+    "Analyzed:\n",
+    "59 for safety data\n",
+    "56 for secondary outcomes\n",
+    "    - 3 Excluded (noncompliant)"
+  )
+) |>
+  dplyr::mutate(
+    left_aligned = box %in% c(
+      "excluded", "metformin", "placebo",
+      "metformin_lost", "placebo_lost",
+      "metformin_analyzed", "placebo_analyzed"
+    ),
+    text_x = dplyr::if_else(left_aligned, xmin + 0.15, (xmin + xmax) / 2),
+    text_hjust = dplyr::if_else(left_aligned, 0, 0.5),
+    rich_label = gsub(
+      "(?m)^(\\d+)", "<b>\\1</b>", label, perl = TRUE
+    ),
+    rich_label = gsub(
+      "(?m)^(\\s*-\\s*)(\\d+)", "\\1<b>\\2</b>", rich_label, perl = TRUE
+    ),
+    rich_label = gsub(
+      "\n    -",
+      "<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;-",
+      rich_label,
+      fixed = TRUE
+    ),
+    rich_label = gsub(
+      "\n      ",
+      "<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;",
+      rich_label,
+      fixed = TRUE
+    ),
+    rich_label = gsub("\n", "<br>", rich_label, fixed = TRUE)
+  )
+
+consort_edges <- tibble::tribble(
+  ~x, ~y, ~xend, ~yend,
+   6, 9.125,   6,   7.15, # assessed to randomized
+   6, 8.15,  8.5,   8.15, # assessed to excluded
+   6, 6.65,    6,   6.2,  # randomized to allocation split
+   6, 6.2,     3,   6.2,
+   6, 6.2,     9,   6.2,
+   3, 6.2,     3,   5.5,
+   9, 6.2,     9,   5.5,
+   3, 5.05,    3,   4.25, # allocation to follow-up
+   9, 5.05,    9,   4.25,
+   3, 3.25,    3,   2.35, # follow-up to analysis
+   9, 3.25,    9,   2.35
+)
+
+consort_stage_labels <- tibble::tribble(
+  ~label,       ~x, ~y,
+  "Enrollment", -0.35, 8.15,
+  "Allocation", -0.35, 5.60,
+  "Follow-up",  -0.35, 3.75,
+  "Analysis",   -0.35, 1.70
+)
+
+fig1 <- ggplot2::ggplot() +
+  ggplot2::geom_segment(
+    data = consort_edges,
+    ggplot2::aes(x = x, y = y, xend = xend, yend = yend),
+    linewidth = 0.45,
+    lineend = "square"
+  ) +
+  ggplot2::geom_rect(
+    data = consort_boxes,
+    ggplot2::aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+    fill = "white",
+    colour = "black",
+    linewidth = 0.5
+  ) +
+  ggtext::geom_richtext(
+    data = consort_boxes,
+    ggplot2::aes(
+      x = text_x,
+      y = (ymin + ymax) / 2,
+      label = rich_label,
+      hjust = text_hjust
+    ),
+    size = 8 / 2.845276, # Convert 8 points to ggplot's millimetre-based size
+    lineheight = 0.95,
+    fill = NA,
+    label.color = NA,
+    label.padding = grid::unit(rep(0, 4), "pt")
+  ) +
+  ggplot2::geom_text(
+    data = consort_stage_labels,
+    ggplot2::aes(x = x, y = y, label = label),
+    angle = 90,
+    fontface = "bold",
+    size = 9 / 2.845276
+  ) +
+  ggplot2::coord_cartesian(xlim = c(0, 12), ylim = c(0.4, 10), clip = "off") +
+  ggplot2::theme_void() +
+  ggplot2::theme(plot.margin = ggplot2::margin(5, 5, 5, 36))
+
+fig1
+```
+
+```{r}
+#| label: fig-2-main
+#| fig-cap: !expr fig2_cap
+#| fig-height: !expr fig2_height / 1.25
+#| fig-width: !expr fig_width
+
+# els: narrative, conversation
+fig2_panel_a <- forestploter::set_style(
+  forest_primary_all, 
+  fit = "width",
+  base_size = 10
+)
+
+# abc: composite score, irritability, socially unresponsive/lethargic, hyperactivity
+fig2_panel_b <- forestploter::set_style(
+  forest_abc_all, 
+  fit = "width",
+  base_size = 10
+)
+
+# adams: depressed mood, social avoidance, obsessive/compulsive behavior
+fig2_panel_c <- forestploter::set_style(
+  forest_adams_all, 
+  fit = "width",
+  base_size = 10
+)
+
+# combine all panels into single plot
+fig2 <- patchwork::wrap_elements(fig2_panel_a) / 
+  patchwork::wrap_elements(fig2_panel_b) / 
+  patchwork::wrap_elements(fig2_panel_c) +
+  patchwork::plot_annotation(tag_levels = "A")
+
+fig2
+```
+
+```{r}
+#| label: fig-3-age
+#| fig-cap: !expr fig3_cap
+#| fig-height: !expr fig3_height
+#| fig-width: !expr fig_width
+
+# els: narrative, conversation by age (6-11 and 12+)
+fig3_panel_a <- forestploter::set_style(
+  forest_els_age, 
+  fit = "width",
+  base_size = 10
+)
+# abc: composite score, irritability, socially unresponsive/lethargic, hyperactivity by age (6-11 and 12+)
+fig3_panel_b <- forestploter::set_style(
+  forest_abc_age, 
+  fit = "width",
+  base_size = 10
+)
+# pedsql: school functioning by age (all, 6-11, and 12+)
+fig3_panel_c <- forestploter::set_style(
+  forest_pql, 
+  fit = "width",
+  base_size = 10
+)
+
+# combine all panels into single plot
+fig3 <- patchwork::wrap_elements(fig3_panel_a) / 
+  patchwork::wrap_elements(fig3_panel_b) / 
+  patchwork::wrap_elements(fig3_panel_c) +
+  patchwork::plot_annotation(tag_levels = "A")
+
+fig3
+```
+
+```{r}
+#| label: fig-4-age-bmi-sleep
+#| fig-cap: !expr fig4_cap
+#| fig-height: !expr fig4_height / 1.5
+#| fig-width: !expr fig_width
+
+# bmi: all, age 6-11, age 12+
+fig4_panel_a <- forestploter::set_style(
+  forest_bmi, 
+  fit = "width",
+  base_size = 10
+)
+# cshq: all, age 6-11, age 12+
+fig4_panel_b <- forestploter::set_style(
+  forest_cshq, 
+  fit = "width",
+  base_size = 10
+)
+
+# combine all panels into single plot
+fig4 <- patchwork::wrap_elements(fig4_panel_a) /
+  patchwork::wrap_elements(fig4_panel_b) +
+  patchwork::plot_annotation(tag_levels = "A")
+
+fig4
+```
+
+```{r}
+#| label: export-figures-pdf
+#| include: false
+
+# PDF is a vector format; dpi controls any raster content embedded in a figure.
+pdf_dir <- file.path("analyses", "figures")
+dir.create(pdf_dir, recursive = TRUE, showWarnings = FALSE)
+
+pdf_exports <- tibble::tibble(
+  filename = c(
+    "figure_1_consort.pdf",
+    "figure_2_main.pdf",
+    "figure_3_age.pdf",
+    "figure_4_age_bmi_sleep.pdf"
+  ),
+  plot = list(fig1, fig2, fig3, fig4),
+  width = c(fig_width, fig_width, fig_width, fig_width),
+  height = c(
+    fig1_height,
+    fig2_height / 1.25,
+    fig3_height,
+    fig4_height / 1.5
+  )
+)
+
+for (i in seq_len(nrow(pdf_exports))) {
+  ggplot2::ggsave(
+    filename = file.path(pdf_dir, pdf_exports$filename[[i]]),
+    plot = pdf_exports$plot[[i]],
+    device = grDevices::pdf,
+    width = pdf_exports$width[[i]],
+    height = pdf_exports$height[[i]],
+    units = "in",
+    dpi = 300,
+    useDingbats = FALSE,
+    bg = "white",
+    limitsize = FALSE
+  )
+}
+```
+
+# Supplemental Figures
+
+{{< include _data_preparation.qmd >}}
+
+```{r}
+#| label: specify-analytic-data
+#| include: false
+
+data <- met_analytic
+covariates <- c("demo_age_center", "sex", "leit3_nv_iq_center")
+strata_var = "age_group"
+strata_label = "Age Group"
+strata_levels = levels(data[[strata_var]])
+
+
+vabs_incl_motor <- FALSE
+
+demog_tbl_width = 1.25
+stratified_tbl_width = 1
+
+small_tbl_width = 1.2
+main_tbl_width = 0.61
+
+error_bar_caption = "Error bars indicate standard error."
+data_caption = c("Analysis conducted using English & French speaking participants.")
+
+data_caption_els = c("Analysis conducted using English speaking participants.")
+```
+
+{{< include _sec-ancova-age-intrxn-select-models.qmd >}}
+
+```{r}
+#| label: make-supp-figs
+#| include: false
+
+# source data/results #
+# Supplemental Figure 1 contains 16 embedded panels. Use compact typography
+# while sourcing these plots, then restore the user's existing R options.
+baseline_corr_options <- options(
+  metformin.baseline_corr.base_size = 6.5,
+  metformin.baseline_corr.annotation_size = 5.5,
+  metformin.baseline_corr.x_title_width = 24
+)
+# language
+source("len_presentation_english.R")
+source("len_presentation_french.R")
+# age
+source("len_presentation_age6.R")
+source("len_presentation_age12.R")
+options(baseline_corr_options)
+
+# supp 1: baseline VABS Receptive/Express and ELS correlations by language/age
+# by language
+eng_nar_vabs_recept_plot <- eng_nar_vabs_recept$Plot +
+  ggplot2::labs(title = "English") +
+  ggplot2::theme(
+    plot.title = ggplot2::element_text(size = 7, face = "bold", hjust = 0.5)
+  )
+fr_nar_vabs_recept_plot <- fr_nar_vabs_recept$Plot +
+  ggplot2::labs(title = "French") +
+  ggplot2::theme(
+    plot.title = ggplot2::element_text(size = 7, face = "bold", hjust = 0.5)
+  )
+nar_language_p <- eng_nar_vabs_recept_plot + fr_nar_vabs_recept_plot +
+   eng_nar_vabs_express$Plot + fr_nar_vabs_express$Plot +
+  patchwork::plot_layout(
+    nrow = 2, ncol = 2,
+    axis_titles = "collect_y"
+  )
+
+
+eng_con_vabs_recept_plot <- eng_con_vabs_recept$Plot +
+  ggplot2::labs(title = "English") +
+  ggplot2::theme(
+    plot.title = ggplot2::element_text(size = 7, face = "bold", hjust = 0.5)
+  )
+fr_con_vabs_recept_plot <- fr_con_vabs_recept$Plot +
+  ggplot2::labs(title = "French") +
+  ggplot2::theme(
+    plot.title = ggplot2::element_text(size = 7, face = "bold", hjust = 0.5)
+  )
+con_language_p <- eng_con_vabs_recept_plot + fr_con_vabs_recept_plot +
+   eng_con_vabs_express$Plot + fr_con_vabs_express$Plot +
+  patchwork::plot_layout(
+    nrow = 2, ncol = 2,
+    axis_titles = "collect_y"
+  )
+# by age
+age6_nar_vabs_recept_plot <- age6_nar_vabs_recept$Plot +
+  ggplot2::labs(title = "Ages 6-11") +
+  ggplot2::theme(
+    plot.title = ggplot2::element_text(size = 7, face = "bold", hjust = 0.5)
+  )
+age12_nar_vabs_recept_plot <- age12_nar_vabs_recept$Plot +
+  ggplot2::labs(title = "Ages 12+") +
+  ggplot2::theme(
+    plot.title = ggplot2::element_text(size = 7, face = "bold", hjust = 0.5)
+  )
+nar_age_p <- age6_nar_vabs_recept_plot + age12_nar_vabs_recept_plot +
+   age6_nar_vabs_express$Plot + age12_nar_vabs_express$Plot +
+  patchwork::plot_layout(
+    nrow = 2, ncol = 2,
+    axis_titles = "collect_y"
+  )
+
+age6_con_vabs_recept_plot <- age6_con_vabs_recept$Plot +
+  ggplot2::labs(title = "Ages 6-11") +
+  ggplot2::theme(
+    plot.title = ggplot2::element_text(size = 7, face = "bold", hjust = 0.5)
+  )
+age12_con_vabs_recept_plot <- age12_con_vabs_recept$Plot +
+  ggplot2::labs(title = "Ages 12+") +
+  ggplot2::theme(
+    plot.title = ggplot2::element_text(size = 7, face = "bold", hjust = 0.5)
+  )
+con_age_p <- age6_con_vabs_recept_plot + age12_con_vabs_recept_plot +
+   age6_con_vabs_express$Plot + age12_con_vabs_express$Plot +
+  patchwork::plot_layout(
+    nrow = 2, ncol = 2,
+    axis_titles = "collect_y"
+  )
+
+supp1 <- patchwork::wrap_elements(nar_language_p) + 
+  patchwork::wrap_elements(nar_age_p) + 
+  patchwork::wrap_elements(con_language_p) + 
+  patchwork::wrap_elements(con_age_p) +
+  patchwork::plot_layout(
+    nrow = 2, ncol = 2
+  ) +
+  patchwork::plot_annotation(
+    tag_levels = "A",
+    theme = ggplot2::theme(
+      plot.tag = ggplot2::element_text(size = 10, face = "bold")
+    )
+  )
+# supp 2: change in behaviors and max dose by age
+# see drug dose regressions; ELS Nar, ELS Con, ABC Comp, ABC Irritability,
+# ABC Hyper, Vineland Community Raw
+nar_dose_p <- ancova_drug_corr(
+  obj = els_ancova_intrxn$`Narrative NDW50`$delta,
+  drug_data = drug_merge_data,
+  outcome_label = "ELS Narrative",
+  point_size = 1.5,
+  line_size = 0.8,
+  base_size = 8,
+  annotation_size = 7,
+  y_mult = 1.75
+)
+
+con_dose_p <- ancova_drug_corr(
+  obj = els_ancova_intrxn$`Conversation NDW50`$delta,
+  drug_data = drug_merge_data,
+  outcome_label = "ELS Conversation",
+  point_size = 1.5,
+  line_size = 0.8,
+  base_size = 8,
+  annotation_size = 7,
+  y_mult = 1.75
+)
+
+abc_comp_dose_p <- ancova_drug_corr(
+  obj = abc_ancova_intrxn$`Composite Score`$delta,
+  drug_data = drug_merge_data,
+  outcome_label = "ABC Composite Score",
+  point_size = 1.5,
+  line_size = 0.8,
+  base_size = 8,
+  annotation_size = 7,
+  y_mult = 3
+)
+
+abc_irritability_dose_p <- ancova_drug_corr(
+  obj = abc_ancova_intrxn$Irritability$delta,
+  drug_data = drug_merge_data,
+  outcome_label = "Irritability",
+  point_size = 1.5,
+  line_size = 0.8,
+  base_size = 8,
+  annotation_size = 7,
+  y_mult = 3.5
+)
+
+abc_hyperactivity_dose_p <- ancova_drug_corr(
+  obj = abc_ancova_intrxn$Hyperactivity$delta,
+  drug_data = drug_merge_data,
+  outcome_label = "Hyperactivity",
+  point_size = 1.5,
+  line_size = 0.8,
+  base_size = 8,
+  annotation_size = 7,
+  y_mult = 3
+)
+
+vabs_community_dose_p <- ancova_drug_corr(
+  obj = vabs_ancova_intrxn$`Community Raw Score`$delta,
+  drug_data = drug_merge_data,
+  outcome_label = "Community Raw Score",
+  point_size = 1.5,
+  line_size = 0.8,
+  base_size = 8,
+  annotation_size = 7,
+  y_mult = 2
+)
+
+dose_plots <- list(
+  nar_dose_p, con_dose_p, abc_comp_dose_p, abc_irritability_dose_p,
+  abc_hyperactivity_dose_p, vabs_community_dose_p
+)
+
+# Apply styling before composition. This is compatible with the installed
+# patchwork/ggplot2 versions, where `patchwork & labs(...)` fails.
+dose_plots <- Map(
+  function(plot, tag) {
+    plot +
+      ggplot2::labs(
+        tag = tag,
+        color = "Age Group:",
+        shape = "Age Group:"
+      ) +
+      ggplot2::theme(
+        legend.position = "bottom",
+        legend.title = ggplot2::element_text(size = 8, face = "bold"),
+        legend.text = ggplot2::element_text(size = 8),
+        plot.tag = ggplot2::element_text(size = 10, face = "bold")
+      )
+  },
+  dose_plots,
+  LETTERS[seq_along(dose_plots)]
+)
+
+supp2_legend <- cowplot::get_legend(dose_plots[[1]])
+dose_plots <- lapply(
+  dose_plots,
+  function(plot) plot + ggplot2::theme(legend.position = "none")
+)
+
+supp2_panels <- patchwork::wrap_plots(
+  dose_plots,
+  nrow = 3,
+  ncol = 2
+)
+
+supp2 <- supp2_panels /
+  patchwork::wrap_elements(full = supp2_legend) +
+  patchwork::plot_layout(heights = c(1, 0.08))
+
+# captions:
+supp1_cap <- paste0(
+  "Construct Validity for ELS. A) Correlation between ELS Narration and ",
+  "Vineland Scale receptive and expressive scores for English (n=93) and ",
+  "French (n=11) speaking participants at the baseline. ",
+  "B) Correlation between ELS Narration and Vineland Scale receptive and ",
+  "expressive scores at the baseline for participants 6-11yo (n=39) and ",
+  "12+ (n=66). ",
+  "C) Correlation between ELS Conversation and Vineland Scale receptive and ",
+  "expressive scores for English (n=95) and French (n=11) speaking ",
+  "participants at the baseline. ",
+  "D) Correlation between ELS Conversation and Vineland Scale receptive and ",
+  "expressive scores at the baseline for participants 6-11yo (n=40) and ",
+  "12+ (n=67). Regression slope (𝛽), R2, and p-value are indicated on ",
+  "each graph."
+)
+
+supp2_cap <- paste0(
+  "Dose response for the primary and secondary outcome measures used in the ",
+  "trial for all participants (overall, blue), participants 6-11yo (red) and ",
+  "those 12+ (green). Linear regression analysis correlating dose (mg/kg) ",
+  "with change in A) ELS Narrative, B) ELS conversation, ",
+  "C) ABC Composite score, D) ABC Irritability, E) ABC Hyperactivity, and ",
+  "F) Vineland Community Raw score. Regression slope (𝛽), SE, and p- values ",
+  "are indicated on each graph."
+)
+
+supp1_word <- 105
+supp2_word <- 68
+
+supp1_height <- ifelse(
+  supp1_word < 50, 
+  225, 
+  ifelse(
+    supp1_word < 150, 
+    210, 
+    185
+  )
+)
+
+supp2_height <- ifelse(
+  supp2_word < 50, 
+  225, 
+  ifelse(
+    supp2_word < 150, 
+    210, 
+    185
+  )
+)
+
+# convert from mm to inches
+supp1_height <- supp1_height / 25.4
+supp2_height <- supp2_height / 25.4
+```
+
+
+::: {#suppfig-1}
+
+```{r}
+#| label: plot-supp-1
+#| fig-width: !expr fig_width
+#| fig-height: !expr supp1_height
+
+supp1
+```
+
+`r supp1_cap`
+
+:::
+
+::: {#suppfig-2}
+
+```{r}
+#| label: plot-supp-2
+#| fig-width: !expr fig_width
+#| fig-height: !expr supp2_height
+
+supp2
+```
+
+`r supp2_cap`
+
+:::
+
+```{r}
+#| label: export-supplemental-figures-pdf
+#| include: false
+
+# PDF is a vector format; dpi controls any raster content embedded in a figure.
+supp_pdf_dir <- file.path("analyses", "figures")
+dir.create(supp_pdf_dir, recursive = TRUE, showWarnings = FALSE)
+
+supp_pdf_exports <- tibble::tibble(
+  filename = c(
+    "supplemental_figure_1.pdf",
+    "supplemental_figure_2.pdf"
+  ),
+  plot = list(supp1, supp2),
+  width = c(fig_width, fig_width),
+  height = c(supp1_height, supp2_height)
+)
+
+for (i in seq_len(nrow(supp_pdf_exports))) {
+  ggplot2::ggsave(
+    filename = file.path(supp_pdf_dir, supp_pdf_exports$filename[[i]]),
+    plot = supp_pdf_exports$plot[[i]],
+    device = grDevices::pdf,
+    width = supp_pdf_exports$width[[i]],
+    height = supp_pdf_exports$height[[i]],
+    units = "in",
+    dpi = 300,
+    useDingbats = FALSE,
+    bg = "white",
+    limitsize = FALSE
+  )
+}
+```
+
+```{r}
+#| label: export-suppfig1-source-data
+#| include: false
+
+#### export source data for suppfigs ####
+#### language narrative ####
+# points
+eng_nar_receptive_data <- attr(eng_nar_vabs_recept$Plot@data, "rawdata") |> 
+  dplyr::rename(
+    "VABS Receptive" = x,
+    "ELS Narrative" = response
+  ) |> 
+  dplyr::mutate(
+    Language = "English"
+  ) |> 
+  dplyr::select(
+    Language, `ELS Narrative`, `VABS Receptive`
+  )
+fr_nar_receptive_data <- attr(fr_nar_vabs_recept$Plot@data, "rawdata") |> 
+  dplyr::rename(
+    "VABS Receptive" = x,
+    "ELS Narrative" = response
+  ) |> 
+  dplyr::mutate(
+    Language = "French"
+  ) |> 
+  dplyr::select(
+    Language, `ELS Narrative`, `VABS Receptive`
+  )
+
+eng_nar_express_data <- attr(eng_nar_vabs_express$Plot@data, "rawdata") |> 
+  dplyr::rename(
+    "VABS Expressive" = x,
+    "ELS Narrative" = response
+  ) |> 
+  dplyr::mutate(
+    Language = "English"
+  ) |> 
+  dplyr::select(
+    Language, `ELS Narrative`, `VABS Expressive`
+  )
+fr_nar_express_data <- attr(fr_nar_vabs_express$Plot@data, "rawdata") |> 
+  dplyr::rename(
+    "VABS Expressive" = x,
+    "ELS Narrative" = response
+  ) |> 
+  dplyr::mutate(
+    Language = "French"
+  ) |> 
+  dplyr::select(
+    Language, `ELS Narrative`, `VABS Expressive`
+  )
+
+eng_nar_data <- eng_nar_receptive_data |> 
+  dplyr::mutate(
+    `VABS Expressive` = eng_nar_express_data$`VABS Expressive`
+  )
+fr_nar_data <- fr_nar_receptive_data |> 
+  dplyr::mutate(
+    `VABS Expressive` = fr_nar_express_data$`VABS Expressive`
+  )
+language_nar_data <- dplyr::bind_rows(eng_nar_data, fr_nar_data)
+# lines
+eng_nar_receptive_line_data <- eng_nar_vabs_recept$Plot@data |> 
+  tibble::as_tibble() |> 
+  dplyr::rename(
+    "Predicted ELS Narrative" = predicted,
+    "VABS Receptive" = x
+  ) |> 
+  dplyr::mutate(Language = "English") |> 
+  dplyr::select(
+    Language, `Predicted ELS Narrative`, `VABS Receptive`, 
+    std.error, conf.low, conf.high
+  )
+
+eng_nar_expressive_line_data <- eng_nar_vabs_express$Plot@data |> 
+  tibble::as_tibble() |> 
+  dplyr::rename(
+    "Predicted ELS Narrative" = predicted,
+    "VABS Expressive" = x
+  ) |> 
+  dplyr::mutate(Language = "English") |> 
+  dplyr::select(
+    Language, `Predicted ELS Narrative`, `VABS Expressive`, 
+    std.error, conf.low, conf.high
+  )
+
+fr_nar_receptive_line_data <- fr_nar_vabs_recept$Plot@data |> 
+  tibble::as_tibble() |> 
+  dplyr::rename(
+    "Predicted ELS Narrative" = predicted,
+    "VABS Receptive" = x
+  ) |> 
+  dplyr::mutate(Language = "French") |> 
+  dplyr::select(
+    Language, `Predicted ELS Narrative`, `VABS Receptive`, 
+    std.error, conf.low, conf.high
+  )
+
+fr_nar_expressive_line_data <- fr_nar_vabs_express$Plot@data |> 
+  tibble::as_tibble() |> 
+  dplyr::rename(
+    "Predicted ELS Narrative" = predicted,
+    "VABS Expressive" = x
+  ) |> 
+  dplyr::mutate(Language = "French") |> 
+  dplyr::select(
+    Language, `Predicted ELS Narrative`, `VABS Expressive`, 
+    std.error, conf.low, conf.high
+  )
+
+##### language conversation ####
+# points
+eng_con_receptive_data <- attr(eng_con_vabs_recept$Plot@data, "rawdata") |> 
+  dplyr::rename(
+    "VABS Receptive" = x,
+    "ELS Conversation" = response
+  ) |> 
+  dplyr::mutate(
+    Language = "English"
+  ) |> 
+  dplyr::select(
+    Language, `ELS Conversation`, `VABS Receptive`
+  )
+fr_con_receptive_data <- attr(fr_con_vabs_recept$Plot@data, "rawdata") |> 
+  dplyr::rename(
+    "VABS Receptive" = x,
+    "ELS Conversation" = response
+  ) |> 
+  dplyr::mutate(
+    Language = "French"
+  ) |> 
+  dplyr::select(
+    Language, `ELS Conversation`, `VABS Receptive`
+  )
+
+eng_con_express_data <- attr(eng_con_vabs_express$Plot@data, "rawdata") |> 
+  dplyr::rename(
+    "VABS Expressive" = x,
+    "ELS Conversation" = response
+  ) |> 
+  dplyr::mutate(
+    Language = "English"
+  ) |> 
+  dplyr::select(
+    Language, `ELS Conversation`, `VABS Expressive`
+  )
+fr_con_express_data <- attr(fr_con_vabs_express$Plot@data, "rawdata") |> 
+  dplyr::rename(
+    "VABS Expressive" = x,
+    "ELS Conversation" = response
+  ) |> 
+  dplyr::mutate(
+    Language = "French"
+  ) |> 
+  dplyr::select(
+    Language, `ELS Conversation`, `VABS Expressive`
+  )
+
+eng_con_data <- eng_con_receptive_data |> 
+  dplyr::mutate(
+    `VABS Expressive` = eng_con_express_data$`VABS Expressive`
+  )
+fr_con_data <- fr_con_receptive_data |> 
+  dplyr::mutate(
+    `VABS Expressive` = fr_con_express_data$`VABS Expressive`
+  )
+language_con_data <- dplyr::bind_rows(eng_con_data, fr_con_data)
+# lines
+eng_con_receptive_line_data <- eng_con_vabs_recept$Plot@data |> 
+  tibble::as_tibble() |> 
+  dplyr::rename(
+    "Predicted ELS Conversation" = predicted,
+    "VABS Receptive" = x
+  ) |> 
+  dplyr::mutate(Language = "English") |> 
+  dplyr::select(
+    Language, `Predicted ELS Conversation`, `VABS Receptive`, 
+    std.error, conf.low, conf.high
+  )
+
+eng_con_expressive_line_data <- eng_con_vabs_express$Plot@data |> 
+  tibble::as_tibble() |> 
+  dplyr::rename(
+    "Predicted ELS Conversation" = predicted,
+    "VABS Expressive" = x
+  ) |> 
+  dplyr::mutate(Language = "English") |> 
+  dplyr::select(
+    Language, `Predicted ELS Conversation`, `VABS Expressive`, 
+    std.error, conf.low, conf.high
+  )
+
+fr_con_receptive_line_data <- fr_con_vabs_recept$Plot@data |> 
+  tibble::as_tibble() |> 
+  dplyr::rename(
+    "Predicted ELS Conversation" = predicted,
+    "VABS Receptive" = x
+  ) |> 
+  dplyr::mutate(Language = "French") |> 
+  dplyr::select(
+    Language, `Predicted ELS Conversation`, `VABS Receptive`, 
+    std.error, conf.low, conf.high
+  )
+
+fr_con_expressive_line_data <- fr_con_vabs_express$Plot@data |> 
+  tibble::as_tibble() |> 
+  dplyr::rename(
+    "Predicted ELS Conversation" = predicted,
+    "VABS Expressive" = x
+  ) |> 
+  dplyr::mutate(Language = "French") |> 
+  dplyr::select(
+    Language, `Predicted ELS Conversation`, `VABS Expressive`, 
+    std.error, conf.low, conf.high
+  )
+
+#### age narrative ####
+# points
+age6_nar_receptive_data <- attr(age6_nar_vabs_recept$Plot@data, "rawdata") |> 
+  dplyr::rename(
+    "VABS Receptive" = x,
+    "ELS Narrative" = response
+  ) |> 
+  dplyr::mutate(
+    `Age Group` = "Ages 6-11"
+  ) |> 
+  dplyr::select(
+    `Age Group`, `ELS Narrative`, `VABS Receptive`
+  )
+age12_nar_receptive_data <- attr(age12_nar_vabs_recept$Plot@data, "rawdata") |> 
+  dplyr::rename(
+    "VABS Receptive" = x,
+    "ELS Narrative" = response
+  ) |> 
+  dplyr::mutate(
+    `Age Group` = "Ages 12+"
+  ) |> 
+  dplyr::select(
+    `Age Group`, `ELS Narrative`, `VABS Receptive`
+  )
+
+age6_nar_express_data <- attr(age6_nar_vabs_express$Plot@data, "rawdata") |> 
+  dplyr::rename(
+    "VABS Expressive" = x,
+    "ELS Narrative" = response
+  ) |> 
+  dplyr::mutate(
+    `Age Group` = "Ages 6-11"
+  ) |> 
+  dplyr::select(
+    `Age Group`, `ELS Narrative`, `VABS Expressive`
+  )
+age12_nar_express_data <- attr(age12_nar_vabs_express$Plot@data, "rawdata") |> 
+  dplyr::rename(
+    "VABS Expressive" = x,
+    "ELS Narrative" = response
+  ) |> 
+  dplyr::mutate(
+    `Age Group` = "Ages 12+"
+  ) |> 
+  dplyr::select(
+    `Age Group`, `ELS Narrative`, `VABS Expressive`
+  )
+
+age6_nar_data <- age6_nar_receptive_data |> 
+  dplyr::mutate(
+    `VABS Expressive` = age6_nar_express_data$`VABS Expressive`
+  )
+age12_nar_data <- age12_nar_receptive_data |> 
+  dplyr::mutate(
+    `VABS Expressive` = age12_nar_express_data$`VABS Expressive`
+  )
+age_nar_data <- dplyr::bind_rows(age6_nar_data, age12_nar_data)
+# lines
+age6_nar_receptive_line_data <- age6_nar_vabs_recept$Plot@data |> 
+  tibble::as_tibble() |> 
+  dplyr::rename(
+    "Predicted ELS Narrative" = predicted,
+    "VABS Receptive" = x
+  ) |> 
+  dplyr::mutate(`Age Group` = "Ages 6-11") |> 
+  dplyr::select(
+    `Age Group`, `Predicted ELS Narrative`, `VABS Receptive`, 
+    std.error, conf.low, conf.high
+  )
+
+age6_nar_expressive_line_data <- age6_nar_vabs_express$Plot@data |> 
+  tibble::as_tibble() |> 
+  dplyr::rename(
+    "Predicted ELS Narrative" = predicted,
+    "VABS Expressive" = x
+  ) |> 
+  dplyr::mutate(`Age Group` = "Ages 6-11") |> 
+  dplyr::select(
+    `Age Group`, `Predicted ELS Narrative`, `VABS Expressive`, 
+    std.error, conf.low, conf.high
+  )
+
+age12_nar_receptive_line_data <- age12_nar_vabs_recept$Plot@data |> 
+  tibble::as_tibble() |> 
+  dplyr::rename(
+    "Predicted ELS Narrative" = predicted,
+    "VABS Receptive" = x
+  ) |> 
+  dplyr::mutate(`Age Group` = "Ages 12+") |> 
+  dplyr::select(
+    `Age Group`, `Predicted ELS Narrative`, `VABS Receptive`, 
+    std.error, conf.low, conf.high
+  )
+
+age12_nar_expressive_line_data <- age12_nar_vabs_express$Plot@data |> 
+  tibble::as_tibble() |> 
+  dplyr::rename(
+    "Predicted ELS Narrative" = predicted,
+    "VABS Expressive" = x
+  ) |> 
+  dplyr::mutate(`Age Group` = "Ages 12+") |> 
+  dplyr::select(
+    `Age Group`, `Predicted ELS Narrative`, `VABS Expressive`, 
+    std.error, conf.low, conf.high
+  )
+
+#### age conversation ####
+# points
+age6_con_receptive_data <- attr(age6_con_vabs_recept$Plot@data, "rawdata") |> 
+  dplyr::rename(
+    "VABS Receptive" = x,
+    "ELS Conversation" = response
+  ) |> 
+  dplyr::mutate(
+    `Age Group` = "Ages 6-11"
+  ) |> 
+  dplyr::select(
+    `Age Group`, `ELS Conversation`, `VABS Receptive`
+  )
+age12_con_receptive_data <- attr(age12_con_vabs_recept$Plot@data, "rawdata") |> 
+  dplyr::rename(
+    "VABS Receptive" = x,
+    "ELS Conversation" = response
+  ) |> 
+  dplyr::mutate(
+    `Age Group` = "Ages 12+"
+  ) |> 
+  dplyr::select(
+    `Age Group`, `ELS Conversation`, `VABS Receptive`
+  )
+
+age6_con_express_data <- attr(age6_con_vabs_express$Plot@data, "rawdata") |> 
+  dplyr::rename(
+    "VABS Expressive" = x,
+    "ELS Conversation" = response
+  ) |> 
+  dplyr::mutate(
+    `Age Group` = "Ages 6-11"
+  ) |> 
+  dplyr::select(
+    `Age Group`, `ELS Conversation`, `VABS Expressive`
+  )
+age12_con_express_data <- attr(age12_con_vabs_express$Plot@data, "rawdata") |> 
+  dplyr::rename(
+    "VABS Expressive" = x,
+    "ELS Conversation" = response
+  ) |> 
+  dplyr::mutate(
+    `Age Group` = "Ages 12+"
+  ) |> 
+  dplyr::select(
+    `Age Group`, `ELS Conversation`, `VABS Expressive`
+  )
+
+age6_con_data <- age6_con_receptive_data |> 
+  dplyr::mutate(
+    `VABS Expressive` = age6_con_express_data$`VABS Expressive`
+  )
+age12_con_data <- age12_con_receptive_data |> 
+  dplyr::mutate(
+    `VABS Expressive` = age12_con_express_data$`VABS Expressive`
+  )
+age_con_data <- dplyr::bind_rows(age6_con_data, age12_con_data)
+# lines
+age6_con_receptive_line_data <- age6_con_vabs_recept$Plot@data |> 
+  tibble::as_tibble() |> 
+  dplyr::rename(
+    "Predicted ELS Conversation" = predicted,
+    "VABS Receptive" = x
+  ) |> 
+  dplyr::mutate(`Age Group` = "Ages 6-11") |> 
+  dplyr::select(
+    `Age Group`, `Predicted ELS Conversation`, `VABS Receptive`, 
+    std.error, conf.low, conf.high
+  )
+
+age6_con_expressive_line_data <- age6_con_vabs_express$Plot@data |> 
+  tibble::as_tibble() |> 
+  dplyr::rename(
+    "Predicted ELS Conversation" = predicted,
+    "VABS Expressive" = x
+  ) |> 
+  dplyr::mutate(`Age Group` = "Ages 6-11") |> 
+  dplyr::select(
+    `Age Group`, `Predicted ELS Conversation`, `VABS Expressive`, 
+    std.error, conf.low, conf.high
+  )
+
+age12_con_receptive_line_data <- age12_con_vabs_recept$Plot@data |> 
+  tibble::as_tibble() |> 
+  dplyr::rename(
+    "Predicted ELS Conversation" = predicted,
+    "VABS Receptive" = x
+  ) |> 
+  dplyr::mutate(`Age Group` = "Ages 12+") |> 
+  dplyr::select(
+    `Age Group`, `Predicted ELS Conversation`, `VABS Receptive`, 
+    std.error, conf.low, conf.high
+  )
+
+age12_con_expressive_line_data <- age12_con_vabs_express$Plot@data |> 
+  tibble::as_tibble() |> 
+  dplyr::rename(
+    "Predicted ELS Conversation" = predicted,
+    "VABS Expressive" = x
+  ) |> 
+  dplyr::mutate(`Age Group` = "Ages 12+") |> 
+  dplyr::select(
+    `Age Group`, `Predicted ELS Conversation`, `VABS Expressive`, 
+    std.error, conf.low, conf.high
+  )
+
+# export to xlsx
+export_supp1 <- list(
+  "Narrative Language" = language_nar_data,
+  "Narrative Age" = age_nar_data,
+  "Conversation Language" = language_con_data,
+  "Conversation Age" = age_con_data,
+  "Eng Narr Recept Line" = eng_nar_receptive_line_data,
+  "Eng Narr Express Line" = eng_nar_expressive_line_data,
+  "Fr Narr Recept Line" = fr_nar_receptive_line_data,
+  "Fr Narr Express Line" = fr_nar_expressive_line_data,
+  "Eng Conv Recept Line" = eng_con_receptive_line_data,
+  "Eng Conv Express Line" = eng_con_expressive_line_data,
+  "Fr Conv Recept Line" = fr_con_receptive_line_data,
+  "Fr Conv Express Line" = fr_con_expressive_line_data,
+  "Age6 Narr Recept Line" = age6_nar_receptive_line_data,
+  "Age6 Narr Express Line" = age6_nar_expressive_line_data,
+  "Age12 Narr Recept Line" = age12_nar_receptive_line_data,
+  "Age12 Narr Express Line" = age12_nar_expressive_line_data,
+  "Age6 Conv Recept Line" = age6_con_receptive_line_data,
+  "Age6 Conv Express Line" = age6_con_expressive_line_data,
+  "Age12 Conv Recept Line" = age12_con_receptive_line_data,
+  "Age12 Conv Express Line" = age12_con_expressive_line_data
+)
+openxlsx2::write_xlsx(
+  export_supp1,
+  file = "supp1_source_data.xlsx"
+)
+```
+
+```{r}
+#| label: export-suppfig2-source-data
+#| include: false
+
+## extract and export source data for suppfig2 ##
+## els narrative
+nar_dose_data <- nar_dose_p@data |> 
+  dplyr::rename(
+    max_dose = x,
+    els_narrative = y
+  ) |> 
+  dplyr::select(
+    strata, max_dose, els_narrative
+  ) |> 
+  dplyr::arrange(strata)
+nar_dose_line_data <- nar_dose_p@layers[["geom_line"]]$data |> 
+  dplyr::rename(
+    max_dose = x,
+    els_narrative = y
+  ) |> 
+  dplyr::select(
+    strata, max_dose, els_narrative
+  ) |> 
+  dplyr::arrange(strata)
+
+## els conversation
+con_dose_data <- con_dose_p@data |> 
+  dplyr::rename(
+    max_dose = x,
+    els_conversation = y
+  ) |> 
+  dplyr::select(
+    strata, max_dose, els_conversation
+  ) |> 
+  dplyr::arrange(strata)
+con_dose_line_data <- con_dose_p@layers[["geom_line"]]$data |> 
+  dplyr::rename(
+    max_dose = x,
+    els_conversation = y
+  ) |> 
+  dplyr::select(
+    strata, max_dose, els_conversation
+  ) |> 
+  dplyr::arrange(strata)
+
+## abc composite
+abc_comp_dose_data <- abc_comp_dose_p@data |> 
+  dplyr::rename(
+    max_dose = x,
+    abc_comp_score = y
+  ) |> 
+  dplyr::select(
+    strata, max_dose, abc_comp_score
+  ) |> 
+  dplyr::arrange(strata)
+abc_comp_dose_line_data <- abc_comp_dose_p@layers[["geom_line"]]$data |> 
+  dplyr::rename(
+    max_dose = x,
+    abc_comp_score = y
+  ) |> 
+  dplyr::select(
+    strata, max_dose, abc_comp_score
+  ) |> 
+  dplyr::arrange(strata)
+## abc irritability
+abc_irritability_dose_data <- abc_irritability_dose_p@data |> 
+  dplyr::rename(
+    max_dose = x,
+    abc_irritability = y
+  ) |> 
+  dplyr::select(
+    strata, max_dose, abc_irritability
+  ) |> 
+  dplyr::arrange(strata)
+abc_irritability_dose_line_data <- abc_irritability_dose_p@layers[["geom_line"]]$data |> 
+  dplyr::rename(
+    max_dose = x,
+    abc_irritability = y
+  ) |> 
+  dplyr::select(
+    strata, max_dose, abc_irritability
+  ) |> 
+  dplyr::arrange(strata)
+## abc hyperactivity
+abc_hyperactivity_dose_data <- abc_hyperactivity_dose_p@data |> 
+  dplyr::rename(
+    max_dose = x,
+    abc_hyperactivity = y
+  ) |> 
+  dplyr::select(
+    strata, max_dose, abc_hyperactivity
+  ) |> 
+  dplyr::arrange(strata)
+abc_hyperactivity_dose_line_data <- abc_hyperactivity_dose_p@layers[["geom_line"]]$data |> 
+  dplyr::rename(
+    max_dose = x,
+    abc_hyperactivity = y
+  ) |> 
+  dplyr::select(
+    strata, max_dose, abc_hyperactivity
+  ) |> 
+  dplyr::arrange(strata)
+## vabs community
+vabs_community_dose_data <- vabs_community_dose_p@data |> 
+  dplyr::rename(
+    max_dose = x,
+    vabs_community_raw = y
+  ) |> 
+  dplyr::select(
+    strata, max_dose, vabs_community_raw
+  ) |> 
+  dplyr::arrange(strata)
+vabs_community_dose_line_data <- vabs_community_dose_p@layers[["geom_line"]]$data |> 
+  dplyr::rename(
+    max_dose = x,
+    vabs_community_raw = y
+  ) |> 
+  dplyr::select(
+    strata, max_dose, vabs_community_raw
+  ) |> 
+  dplyr::arrange(strata)
+
+# collect and export
+export_supp2 <- list(
+  "Narrative" = nar_dose_data,
+  "Narrative Line" = nar_dose_line_data,
+  "Conversation" = con_dose_data,
+  "Conversation Line" = con_dose_line_data,
+  "ABC Comp" = abc_comp_dose_data,
+  "ABC Comp Line" = abc_comp_dose_line_data,
+  "ABC Irritability" = abc_irritability_dose_data,
+  "ABC Irrit Line" = abc_irritability_dose_line_data,
+  "ABC Hyper" = abc_hyperactivity_dose_data,
+  "ABC Hyper Line" = abc_hyperactivity_dose_line_data,
+  "VABS Community" = vabs_community_dose_data,
+  "VABS Community Line" = vabs_community_dose_line_data
+)
+
+openxlsx2::write_xlsx(
+  x = export_supp2,
+  file = "supp2_source_data.xlsx"
+)
+```
+

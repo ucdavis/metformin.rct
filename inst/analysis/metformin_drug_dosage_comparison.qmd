@@ -1,0 +1,381 @@
+---
+title: "FXS Metformin Clinical Trial - Maximum Drug Dosages"
+format: 
+  html:
+    embed-resources: true
+    lightbox: true
+    toc: true
+    toc-depth: 2
+    output-file: "drug-dosage-tables-exact-p.html"
+execute:
+  echo: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+
+devtools::load_all()
+library(gtsummary)
+library(flextable)
+library(ggplot2)
+library(flexlsx)
+```
+
+{{< include _data_preparation.qmd >}}
+
+```{r}
+#| label: data-steps
+#| include: false
+
+#### import drug data ####
+ucd <- read.csv(
+  "../extdata/CTSC4328ADoubleBlind-MetforminDrugDosage_DATA_LABELS_2026-06-10_1246.csv"
+)
+canada <- readxl::read_xlsx(
+  "../extdata/Metformin Study Drug Dose-Weight-Age report_06042026.xlsx"
+)
+
+#### process drug data ####
+ucd_drug <- ucd |> 
+  dplyr::mutate(
+    dose.max = gsub("[[:alpha:]]", "", Maximum.tolerated.daily.dose.) |> 
+      as.numeric(),
+    dose.method = gsub("[[:digit:]]", "", Maximum.tolerated.daily.dose.) |> 
+      tolower() |> 
+      trimws()
+  ) |> 
+  dplyr::mutate(
+    dplyr::across(
+      .cols = dplyr::where(is.character),
+      ~ dplyr::na_if(.x, "")
+    )
+  ) |> 
+  tidyr::fill(
+    Participant.ID..,
+    .by = FXS.STS.ID..,
+    .direction = "down"
+  ) |> 
+  dplyr::filter(
+    !is.na(Maximum.tolerated.daily.dose.)
+  ) |> 
+  dplyr::mutate(
+    max = dplyr::if_else(
+      condition = dose.method == "ml",
+      true = dose.max * 100,
+      false = dose.max
+    )
+  ) |> 
+  dplyr::rename(
+    fxs_sts_id = FXS.STS.ID..,
+    redcap_event_name = Event.Name,
+    max_dose = max
+  ) |> 
+  dplyr::select(
+    fxs_sts_id, redcap_event_name, max_dose
+  ) |> 
+  # relabel redcap_event_name to Visit 3 (not sure why it's visit 2 in redcap)
+  dplyr::mutate(
+    redcap_event_name = "Week 16 (Visit 3/Early Term)"
+  )
+
+canada_drug <- canada |> 
+  dplyr::rename(
+    fxs_sts_id = ID,
+    redcap_event_name = Visit,
+    max_dose = `Maximum Tolerated Daily Dose`
+  ) |> 
+  dplyr::select(
+    fxs_sts_id, redcap_event_name, max_dose
+  )
+
+drug_data <- dplyr::bind_rows(ucd_drug, canada_drug)
+
+#### merge with analytic data ####
+met_drug <- met_analytic |> 
+  dplyr::left_join(
+    x = _,
+    y = drug_data,
+    by = c("fxs_sts_id", "redcap_event_name")
+  ) |> 
+  dplyr::mutate(
+    weight_old = weight_kg,
+    .before = weight_kg
+  ) |> 
+  tidyr::fill(
+    weight_kg,
+    .by = fxs_sts_id,
+    .direction = "down"
+  )
+
+met_drug_analytic <- met_drug |> 
+  dplyr::select(
+    fxs_sts_id, Treatment, redcap_event_name, max_dose, demo_age, weight_kg,
+    age_group, Molecular.Category
+  ) |> 
+  dplyr::filter(
+    !is.na(max_dose)
+  ) |> 
+  dplyr::mutate(
+    max_dose_kg = max_dose / weight_kg
+  )
+```
+
+```{r}
+#| label: construct-tables
+#| include: false
+
+# summarize dose (mg/kg) by age group, stratified by Treatment
+drug_age <- met_drug_analytic |> 
+  gtsummary::tbl_strata(
+    strata = Treatment,
+    .tbl_fun = ~ .x |> 
+      gtsummary::tbl_summary(
+        by = age_group,
+        include = max_dose_kg,
+        type = max_dose_kg ~ "continuous",
+        statistic = max_dose_kg ~ "{mean} ({sd})",
+        label = list(max_dose_kg = "Max Dose (mg/kg)"),
+        digits = max_dose_kg ~ 1
+      ) |> 
+      gtsummary::add_p(
+        test = max_dose_kg ~ "t.test",
+        pvalue_fun = \(x) format(
+          x,
+          digits = 3,
+          scientific = FALSE,
+          trim = TRUE
+        )
+      ) |> 
+      gtsummary::modify_header(
+        gtsummary::all_stat_cols() ~ "**{level}**"
+      )
+  )
+# summarize dose (mg/kg) by molecular category, stratified by Treatment
+drug_molec <- met_drug_analytic |> 
+  gtsummary::tbl_strata(
+    strata = Treatment,
+    .tbl_fun = ~ .x |> 
+      gtsummary::tbl_summary(
+        by = Molecular.Category,
+        include = max_dose_kg,
+        type = max_dose_kg ~ "continuous",
+        statistic = max_dose_kg ~ "{mean} ({sd})",
+        label = list(max_dose_kg = "Max Dose (mg/kg)"),
+        digits = max_dose_kg ~ 1
+      ) |> 
+      gtsummary::add_p(
+        test = max_dose_kg ~ "t.test",
+        pvalue_fun = \(x) format(
+          x,
+          digits = 3,
+          scientific = FALSE,
+          trim = TRUE
+        )
+      ) |> 
+      gtsummary::modify_header(
+        gtsummary::all_stat_cols() ~ "**{level}**"
+      )
+  )
+```
+
+# Approach  
+
+Summarize the dose (mg/kg) as mean (standard deviation) and compare between 
+age groups or molecular categories, stratified by treatment arm, using 
+Welch two sample t-test.  
+
+# Results  
+
+## Age Group
+
+Within the Placebo arm, the maximum drug dosage was significantly different 
+between the age groups (p`r gtsummary::inline_text(drug_age, variable = max_dose_kg, column = "p.value_1")`), 
+with the 6-11 year olds having a higher max dose on average compared to the 
+12+ year olds 
+(`r gtsummary::inline_text(drug_age, variable = max_dose_kg, column = "stat_1_1")` 
+vs 
+`r gtsummary::inline_text(drug_age, variable = max_dose_kg, column = "stat_2_1")`).  
+
+Within the Metformin arm, the maximum drug dosage was significantly different 
+between the age groups (p`r gtsummary::inline_text(drug_age, variable = max_dose_kg, column = "p.value_2")`), 
+with the 6-11 year olds having a higher max dose on average compared to the 
+12+ year olds 
+(`r gtsummary::inline_text(drug_age, variable = max_dose_kg, column = "stat_1_2")` 
+vs 
+`r gtsummary::inline_text(drug_age, variable = max_dose_kg, column = "stat_2_2")`).  
+
+```{r}
+#| label: tbl-age
+#| tbl-cap: "Summary of maximum tolerated drug dose by age group, stratified by treatment arm"
+
+drug_age_ft <- drug_age |> 
+  gtsummary::as_flex_table() |> 
+  flextable::theme_vanilla()
+
+drug_age_ft
+```
+
+```{r}
+#| label: fig-box-age
+#| fig-cap: "Boxplots of maximum dose (mg/kg) by age group"
+
+met_drug_analytic |> 
+  ggplot2::ggplot() +
+  ggplot2::aes(x = age_group, y = max_dose_kg, color = age_group) +
+  ggplot2::geom_boxplot(width = 0.35) +
+  ggplot2::geom_jitter(width = 0.1) +
+  ggplot2::facet_wrap(~Treatment) +
+  ggplot2::labs(y = "Max Dose (mg/kg)", color = "Age Group") +
+  ggplot2::theme_bw() +
+  ggplot2::theme(axis.title.x = ggplot2::element_blank(),
+                 axis.text = ggplot2::element_text(size = 12),
+                 axis.title.y = ggplot2::element_text(size = 14),
+                 strip.text = ggplot2::element_text(size = 16))
+```
+
+## Molecular Category
+
+Within the Placebo arm, the maximum drug dosage was not significantly different 
+between the molecular categories (p = `r gtsummary::inline_text(drug_molec, variable = max_dose_kg, column = "p.value_1")`), 
+with the full mutations having an average max dose of 
+`r gtsummary::inline_text(drug_molec, variable = max_dose_kg, column = "stat_1_1")` 
+compared to the mosaic mutations having an average max dose of 
+`r gtsummary::inline_text(drug_molec, variable = max_dose_kg, column = "stat_2_1")`).  
+
+Within the Metformin arm, the maximum drug dosage was not significantly different 
+between the molecular categories (p = `r gtsummary::inline_text(drug_molec, variable = max_dose_kg, column = "p.value_2")`), 
+with the full mutations having an average max dose of 
+`r gtsummary::inline_text(drug_molec, variable = max_dose_kg, column = "stat_1_2")` 
+compared to the mosaic mutations having an average max dose of 
+`r gtsummary::inline_text(drug_molec, variable = max_dose_kg, column = "stat_2_2")`).  
+
+```{r}
+#| label: tbl-molec
+#| tbl-cap: "Summary of maximum tolerated drug dose by molecular category, stratified by treatment arm"
+
+drug_molec_ft <- drug_molec |> 
+  gtsummary::as_flex_table() |> 
+  flextable::theme_vanilla()
+
+drug_molec_ft
+```
+
+```{r}
+#| label: fig-box-molec
+#| fig-cap: "Boxplots of maximum dose (mg/kg) by Molecular Category"
+
+met_drug_analytic |> 
+  ggplot2::ggplot() +
+  ggplot2::aes(x = Molecular.Category, y = max_dose_kg, color = Molecular.Category) +
+  ggplot2::geom_boxplot(width = 0.35) +
+  ggplot2::geom_jitter(width = 0.1) +
+  ggplot2::facet_wrap(~Treatment) +
+  ggplot2::labs(y = "Max Dose (mg/kg)", color = "Molecular Category") +
+  ggplot2::theme_bw() +
+  ggplot2::theme(axis.title.x = ggplot2::element_blank(),
+                 axis.text = ggplot2::element_text(size = 12),
+                 axis.title.y = ggplot2::element_text(size = 14),
+                 strip.text = ggplot2::element_text(size = 16))
+```
+
+
+# Appendix  
+
+Quick visualizations of the weight and dose distributions within the groups.
+
+```{r}
+#| label: create-figs
+#| include: false
+
+scatter_wt_dose_age <- met_drug_analytic |> 
+  ggplot2::ggplot() +
+  ggplot2::aes(x = weight_kg, y = max_dose, color = age_group) +
+  ggplot2::geom_point(size = 2) +
+  ggplot2::facet_wrap(~Treatment) +
+  ggplot2::labs(x = "Weight (kg)", y = "Max Dose (mg)", color = "Age Group") +
+  ggplot2::theme_bw() +
+  ggplot2::theme(axis.text = ggplot2::element_text(size = 12),
+                 axis.title = ggplot2::element_text(size = 14),
+                 strip.text = ggplot2::element_text(size = 16))
+
+scatter_wt_dose_kg_age <- met_drug_analytic |> 
+  ggplot2::ggplot() +
+  ggplot2::aes(x = weight_kg, y = max_dose_kg, color = age_group) +
+  ggplot2::geom_point(size = 2) +
+  ggplot2::facet_wrap(~Treatment) +
+  ggplot2::labs(x = "Weight (kg)", y = "Max Dose (mg/kg)", color = "Age Group") +
+  ggplot2::theme_bw() +
+  ggplot2::theme(axis.text = ggplot2::element_text(size = 12),
+                 axis.title = ggplot2::element_text(size = 14),
+                 strip.text = ggplot2::element_text(size = 16))
+
+scatter_wt_dose_molec <- met_drug_analytic |> 
+  ggplot2::ggplot() +
+  ggplot2::aes(x = weight_kg, y = max_dose, color = Molecular.Category) +
+  ggplot2::geom_point(size = 2) +
+  ggplot2::facet_wrap(~Treatment) +
+  ggplot2::labs(x = "Weight (kg)", 
+                y = "Max Dose (mg)", 
+                color = "Molecular Category") +
+  ggplot2::theme_bw() +
+  ggplot2::theme(axis.text = ggplot2::element_text(size = 12),
+                 axis.title = ggplot2::element_text(size = 14),
+                 strip.text = ggplot2::element_text(size = 16))
+
+scatter_wt_dose_kg_molec <- met_drug_analytic |> 
+  ggplot2::ggplot() +
+  ggplot2::aes(x = weight_kg, y = max_dose_kg, color = Molecular.Category) +
+  ggplot2::geom_point(size = 2) +
+  ggplot2::facet_wrap(~Treatment) +
+  ggplot2::labs(x = "Weight (kg)", 
+                y = "Max Dose (mg/kg)", 
+                color = "Molecular Category") +
+  ggplot2::theme_bw() +
+  ggplot2::theme(axis.text = ggplot2::element_text(size = 12),
+                 axis.title = ggplot2::element_text(size = 14),
+                 strip.text = ggplot2::element_text(size = 16))
+
+```
+
+## Age Groups
+
+```{r}
+#| label: fig-wt-age
+#| fig-cap: "Scatterplots of Dose (mg) and Dose (mg/kg) by weight (kg) by age group"
+#| fig-width: 12
+#| fig-height: 6
+scatter_wt_dose_age + scatter_wt_dose_kg_age +
+  patchwork::plot_layout(guides = "collect")
+```
+
+
+## Molecular Categories
+
+```{r}
+#| label: fig-wt-molec
+#| fig-cap: "Scatterplots of Dose (mg) and Dose (mg/kg) by weight (kg) by molecular category"
+#| fig-width: 12
+#| fig-height: 6
+scatter_wt_dose_molec + scatter_wt_dose_kg_molec +
+  patchwork::plot_layout(guides = "collect")
+```
+
+```{r}
+#| label: export-table
+#| include: false
+
+wb <- openxlsx2::wb_workbook()
+wb <- openxlsx2::wb_add_worksheet(wb, "Max Dose by Age Group")
+wb <- openxlsx2::wb_add_worksheet(wb, "Max Dose by Molecular Category")
+wb <- flexlsx::wb_add_flextable(wb, drug_age_ft, 
+                                sheet = "Max Dose by Age Group", 
+                                start_row = 3, start_col = 3
+                                )
+wb <- flexlsx::wb_add_flextable(wb, drug_molec_ft, 
+                                sheet = "Max Dose by Molecular Category", 
+                                start_row = 3, start_col = 3
+                                )
+openxlsx2::wb_save(wb, "MS_Tables/drug-dosage-tables-exact-p.xlsx")
+```
+

@@ -1,0 +1,2029 @@
+---
+format:
+  docx:
+    reference-doc: landscape_template.docx
+    echo: false
+    output-file: manuscript_tables_20261216.docx
+  html:
+    embed-resources: true
+    toc: true
+    toc-depth: 2
+    echo: false
+crossref:
+  custom:
+    - kind: float
+      key: supptbl
+      reference-prefix: Supplementary Table
+      space-before-numbering: true
+---
+
+```{r}
+#| label: setup
+#| include: false
+
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  echo = FALSE,
+  message = FALSE,
+  warning = FALSE
+)
+
+devtools::load_all()
+library(dplyr)
+library(emmeans)
+library(flextable)
+library(glue)
+library(gtsummary)
+library(tibble)
+library(tidyr)
+
+flextable::set_flextable_defaults(
+  font.size = 6,
+  theme_fun = flextable::theme_vanilla
+)
+```
+
+{{< include _data_preparation.qmd >}}
+
+```{r}
+#| label: fit-manuscript-models
+#| include: false
+
+# Evaluate the model-fitting chunk from a component QMD. These are the same
+# chunks included by metformin_ancova.qmd, the age- and molecular-interaction
+# reports, and metformin_ancova_eyetracking_zscore.qmd.
+run_qmd_chunk <- function(file, label) {
+  candidates <- c(
+    file.path(getwd(), file),
+    file.path(getwd(), "inst/analysis", file)
+  )
+  path <- candidates[file.exists(candidates)][1]
+
+  if (is.na(path)) {
+    stop("Could not find component QMD: ", file)
+  }
+
+  path <- normalizePath(path, winslash = "/", mustWork = TRUE)
+  qmd <- readLines(path, warn = FALSE)
+  chunk_starts <- which(grepl("^```\\{r", qmd))
+  matching <- vapply(
+    chunk_starts,
+    function(chunk_start) {
+      chunk_end <- chunk_start + which(qmd[-seq_len(chunk_start)] == "```")[1]
+      any(qmd[chunk_start:chunk_end] == paste0("#| label: ", label))
+    },
+    logical(1)
+  )
+
+  if (sum(matching) != 1) {
+    stop("Expected one chunk labelled '", label, "' in ", path)
+  }
+
+  chunk_start <- chunk_starts[matching]
+  chunk_end <- chunk_start + which(qmd[-seq_len(chunk_start)] == "```")[1]
+  code <- qmd[(chunk_start + 1):(chunk_end - 1)]
+
+  old_wd <- getwd()
+  on.exit(setwd(old_wd), add = TRUE)
+  setwd(dirname(path))
+  eval(parse(text = code, keep.source = TRUE), envir = knitr::knit_global())
+  invisible(NULL)
+}
+
+data <- met_analytic
+met_cols <- colnames(data)
+covariates <- c("demo_age_center", "sex", "leit3_nv_iq_center")
+vabs_incl_motor <- FALSE
+data_caption <- "Analysis conducted using English & French speaking participants."
+data_caption_els <- "Analysis conducted using English speaking participants."
+
+pooled_chunks <- c(
+  "_els_ancova.qmd" = "els-ancova",
+  "_bmi_ancova.qmd" = "bmi-ancova",
+  "_abc_ancova.qmd" = "abc-ancova",
+  "_adams_ancova.qmd" = "adams-ancova",
+  "_pql_ancova.qmd" = "pql-ancova",
+  "_cshq_ancova.qmd" = "cshq-ancova",
+  "_snap_ancova.qmd" = "snap-ancova",
+  "_vas_ancova.qmd" = "vas-ancova",
+  "_vabs_ancova.qmd" = "vabs-ancova",
+  "_cgi_ancova.qmd" = "cgi-ancova",
+  "_biomarkers_ancova.qmd" = "biomarkers-ancova",
+  "_toolbox_ancova.qmd" = "toolbox-ancova",
+  "_eyetracking_ancova_zscore.qmd" = "eyetracking-ancova-zscore-data"
+)
+
+interaction_chunks <- c(
+  "_els_ancova_interaction.qmd" = "els-ancova-interaction",
+  "_bmi_ancova_interaction.qmd" = "bmi-ancova-interaction",
+  "_abc_ancova_interaction.qmd" = "abc-ancova-interaction",
+  "_adams_ancova_interaction.qmd" = "adams-ancova-interaction",
+  "_pql_ancova_interaction.qmd" = "pql-ancova-interaction",
+  "_cshq_ancova_interaction.qmd" = "cshq-ancova-interaction",
+  "_snap_ancova_interaction.qmd" = "snap-ancova-interaction",
+  "_vas_ancova_interaction.qmd" = "vas-ancova-interaction",
+  "_vabs_ancova_interaction.qmd" = "vabs-ancova-interaction",
+  "_cgi_ancova_interaction.qmd" = "cgi-ancova-interaction",
+  "_biomarkers_ancova_interaction.qmd" = "biomarkers-ancova-interaction",
+  "_toolbox_ancova_interaction.qmd" = "toolbox-ancova-interaction",
+  "_eyetracking_ancova_zscore_interaction.qmd" =
+    "eyetracking-ancova-zscore-interaction-data"
+)
+
+model_names <- c(
+  ELS = "els_ancova",
+  BMI = "bmi_ancova",
+  ABC = "abc_ancova",
+  ADAMS = "adams_ancova",
+  PedsQL = "pql_ancova",
+  CSHQ = "cshq_ancova",
+  `SNAP-IV` = "snap_ancova",
+  VAS = "vas_ancova",
+  Vineland = "vabs_ancova",
+  CGI = "cgi_ancova",
+  Biomarkers = "biomarker_ancova",
+  Toolbox = "tlbx_ancova",
+  `Eye Tracking` = "eye_ancova_z"
+)
+
+interaction_model_names <- paste0(model_names, "_intrxn")
+names(interaction_model_names) <- names(model_names)
+
+collect_models <- function(object_names) {
+  models <- lapply(
+    unname(object_names),
+    get,
+    envir = knitr::knit_global(),
+    inherits = FALSE
+  )
+  names(models) <- names(object_names)
+  models
+}
+
+# Biomarker model chunks depend on this shared data-preparation chunk.
+run_qmd_chunk("_biomarker_data.qmd", "biomarker-data-prep")
+
+# Pooled ANCOVA models, including the z-scored eye-tracking analysis.
+invisible(Map(run_qmd_chunk, names(pooled_chunks), pooled_chunks))
+pooled_models <- collect_models(model_names)
+
+# Treatment-by-age-group ANCOVA models.
+strata_var <- "age_group"
+strata_label <- "Age Group"
+strata_levels <- levels(data[[strata_var]])
+invisible(Map(run_qmd_chunk, names(interaction_chunks), interaction_chunks))
+age_models <- collect_models(interaction_model_names)
+
+# Treatment-by-molecular-category ANCOVA models.
+strata_var <- "Molecular.Category"
+strata_label <- "Molecular Category"
+strata_levels <- levels(data[[strata_var]])
+invisible(Map(run_qmd_chunk, names(interaction_chunks), interaction_chunks))
+molecular_models <- collect_models(interaction_model_names)
+```
+
+```{r}
+#| label: extract-model-results
+#| include: false
+
+model_tables <- function(model_sets) {
+  lapply(
+    model_sets,
+    function(model_set) {
+      dplyr::bind_rows(lapply(model_set, function(model) model$tbl))
+    }
+  )
+}
+
+full_model <- function(model_object, interaction = FALSE) {
+  if (interaction) {
+    return(model_object$fit)
+  }
+  if (inherits(model_object$fit, "lm")) {
+    return(model_object$fit)
+  }
+  model_object$fit$fit
+}
+
+extract_contrast_tests <- function(model_set, interaction = FALSE) {
+  Map(
+    function(model_object, outcome) {
+      model <- full_model(model_object, interaction = interaction)
+      formula <- if (interaction) {
+        stats::as.formula(paste("~ Treatment |", model_object$strata_var))
+      } else {
+        ~ Treatment
+      }
+
+      tests <- model |>
+        emmeans::emmeans(formula) |>
+        emmeans::contrast(method = "revpairwise") |>
+        tibble::as_tibble()
+
+      if (interaction) {
+        tests |>
+          dplyr::transmute(
+            Outcome = outcome,
+            strata_label = as.character(.data[[model_object$strata_var]]),
+            contrast_stat = t.ratio,
+            contrast_p = 2 * stats::pnorm(abs(t.ratio), lower.tail = FALSE)
+          )
+      } else {
+        tests |>
+          dplyr::transmute(
+            Outcome = outcome,
+            contrast_stat = t.ratio,
+            contrast_p = 2 * stats::pnorm(abs(t.ratio), lower.tail = FALSE)
+          )
+      }
+    },
+    model_set,
+    names(model_set)
+  ) |>
+    dplyr::bind_rows()
+}
+
+extract_interaction_tests <- function(model_set) {
+  Map(
+    function(model_object, outcome) {
+      coefficients <- summary(model_object$fit)$coefficients
+      interaction_row <- grep(
+        "^TreatmentMetformin:",
+        rownames(coefficients),
+        value = TRUE
+      )
+
+      if (length(interaction_row) != 1) {
+        stop("Could not identify one treatment interaction for ", outcome)
+      }
+
+      tibble::tibble(
+        Outcome = outcome,
+        interaction_stat = unname(coefficients[interaction_row, "t value"]),
+        interaction_p = 2 * stats::pnorm(
+          abs(unname(coefficients[interaction_row, "t value"])),
+          lower.tail = FALSE
+        )
+      )
+    },
+    model_set,
+    names(model_set)
+  ) |>
+    dplyr::bind_rows()
+}
+
+enrich_pooled_results <- function(model_sets) {
+  Map(
+    function(table, model_set) {
+      table |>
+        dplyr::select(-dplyr::any_of(c("contrast_stat", "contrast_p"))) |>
+        dplyr::left_join(
+          extract_contrast_tests(model_set),
+          by = "Outcome"
+        )
+    },
+    model_tables(model_sets),
+    model_sets
+  )
+}
+
+enrich_interaction_results <- function(model_sets) {
+  Map(
+    function(table, model_set) {
+      table |>
+        dplyr::select(
+          -dplyr::any_of(c(
+            "contrast_stat", "contrast_p",
+            "interaction_stat", "interaction_p"
+          ))
+        ) |>
+        dplyr::left_join(
+          extract_contrast_tests(model_set, interaction = TRUE),
+          by = c("Outcome", "strata_label")
+        ) |>
+        dplyr::left_join(
+          extract_interaction_tests(model_set),
+          by = "Outcome"
+        )
+    },
+    model_tables(model_sets),
+    model_sets
+  )
+}
+
+pooled_results <- enrich_pooled_results(pooled_models)
+age_results <- enrich_interaction_results(age_models)
+molecular_results <- enrich_interaction_results(molecular_models)
+```
+
+```{r}
+#| label: table-functions
+#| include: false
+
+estimate_ci <- function(estimate, ci) {
+  estimate <- suppressWarnings(as.numeric(estimate))
+  dplyr::if_else(
+    is.na(estimate),
+    NA_character_,
+    paste0(formatC(estimate, format = "f", digits = 2), " ", ci)
+  )
+}
+
+p_value <- function(x) {
+  dplyr::case_when(
+    is.na(x) ~ "",
+    x < 0.001 ~ "<0.001",
+    TRUE ~ formatC(x, format = "f", digits = 3)
+  )
+}
+
+test_statistic <- function(x) {
+  dplyr::if_else(
+    is.na(x),
+    "",
+    formatC(x, format = "f", digits = 2)
+  )
+}
+
+apply_manuscript_layout <- function(ft, outcome_col, has_group = FALSE) {
+  ft <- ft |>
+    flextable::fontsize(size = 6, part = "all") |>
+    flextable::padding(padding = 1, part = "all") |>
+    flextable::width(j = outcome_col, width = 0.75)
+
+  if (has_group) {
+    ft <- ft |>
+      flextable::width(j = "Group", width = 0.50)
+  }
+
+  column_names <- names(ft$body$dataset)
+  n_columns <- grep(" N$", column_names, value = TRUE)
+  ci_columns <- grep("95% CI$", column_names, value = TRUE)
+  z_columns <- grep(" z$", column_names, value = TRUE)
+  p_columns <- grep(" p$", column_names, value = TRUE)
+  estimate_columns <- grep("LS mean|Interaction estimate", column_names, value = TRUE)
+  estimate_columns <- setdiff(estimate_columns, ci_columns)
+
+  if (length(n_columns)) {
+    ft <- flextable::width(ft, j = n_columns, width = 0.22)
+  }
+  if (length(estimate_columns)) {
+    ft <- flextable::width(ft, j = estimate_columns, width = 0.38)
+  }
+  if (length(ci_columns)) {
+    ft <- flextable::width(ft, j = ci_columns, width = 0.55)
+  }
+  if (length(z_columns)) {
+    ft <- flextable::width(ft, j = z_columns, width = 0.28)
+  }
+  if (length(p_columns)) {
+    ft <- flextable::width(ft, j = p_columns, width = 0.34)
+  }
+
+  ft |>
+    flextable::set_table_properties(layout = "fixed", width = 1)
+}
+
+prepare_result_rows <- function(results, instrument, analysis) {
+  result <- results[[instrument]]
+
+  # CGI-I is measured only at follow-up and uses `full_*` column names in the
+  # model-result objects. Normalize it to the common table schema.
+  if (instrument == "CGI") {
+    result <- result |>
+      dplyr::mutate(
+        week16_p = full_p,
+        week16_p_ci = full_p_ci,
+        p_change = NA_real_,
+        p_change_ci = NA_character_,
+        week16_m = full_m,
+        week16_m_ci = full_m_ci,
+        m_change = NA_real_,
+        m_change_ci = NA_character_,
+        contrast_mean = full_contrast_mean,
+        contrast_ci = full_contrast_ci
+      )
+  }
+
+  if (!"contrast_p" %in% names(result)) {
+    result$contrast_p <- NA_real_
+  }
+
+  if (analysis == "Overall") {
+    result <- result |>
+      dplyr::mutate(
+        Analysis = "Overall",
+        interaction_est = NA_real_,
+        interaction_ci = NA_character_,
+        interaction_stat = NA_real_,
+        interaction_p = NA_real_
+      )
+  } else {
+    result <- result |>
+      dplyr::mutate(Analysis = strata_label)
+  }
+
+  result |>
+    dplyr::transmute(
+      Analysis,
+      Outcome,
+      `Placebo n` = n_p,
+      `Placebo baseline` = estimate_ci(baseline_p, baseline_p_ci),
+      `Placebo week 16` = estimate_ci(week16_p, week16_p_ci),
+      `Placebo change` = estimate_ci(p_change, p_change_ci),
+      `Metformin n` = n_m,
+      `Metformin baseline` = estimate_ci(baseline_m, baseline_m_ci),
+      `Metformin week 16` = estimate_ci(week16_m, week16_m_ci),
+      `Metformin change` = estimate_ci(m_change, m_change_ci),
+      `Difference in change` = estimate_ci(contrast_mean, contrast_ci),
+      `Change z statistic` = test_statistic(contrast_stat),
+      `Change p value` = p_value(contrast_p),
+      `Interaction estimate` = estimate_ci(interaction_est, interaction_ci),
+      `Interaction z statistic` = test_statistic(interaction_stat),
+      `Interaction p` = p_value(interaction_p)
+    )
+}
+
+result_table <- function(instrument, include = c("overall", "age", "molecular")) {
+  rows <- list()
+
+  if ("overall" %in% include) {
+    rows[["overall"]] <- prepare_result_rows(
+      pooled_results, instrument, "Overall"
+    )
+  }
+  if ("age" %in% include) {
+    rows[["age"]] <- prepare_result_rows(
+      age_results, instrument, "Age"
+    )
+  }
+  if ("molecular" %in% include) {
+    rows[["molecular"]] <- prepare_result_rows(
+      molecular_results, instrument, "Molecular"
+    )
+  }
+
+  table_data <- dplyr::bind_rows(rows) |>
+    # The PedsQL table reports its four domain scores without the composite.
+    dplyr::filter(instrument != "PedsQL" | Outcome != "Overall") |>
+    dplyr::mutate(
+      Analysis = factor(
+        Analysis,
+        levels = c("Overall", "Age 6-11", "Age 12+", "Full", "Mosaic")
+      )
+    ) |>
+    dplyr::arrange(Analysis, Outcome) |>
+    dplyr::mutate(Analysis = as.character(Analysis))
+
+  interaction_columns <- c(
+    "Interaction estimate", "Interaction z statistic", "Interaction p"
+  )
+  has_interaction <- !all(table_data$`Interaction p` == "")
+
+  if (!has_interaction) {
+    table_data <- table_data |>
+      dplyr::select(-dplyr::all_of(interaction_columns))
+  }
+
+  group_values <- if (has_interaction) {
+    c("", "", "Placebo", "Metformin", "Between-Group Differences", "Interaction")
+  } else {
+    c("", "", "Placebo", "Metformin", "Between-Group Differences")
+  }
+  group_widths <- if (has_interaction) {
+    c(1, 1, 4, 4, 3, 3)
+  } else {
+    c(1, 1, 4, 4, 3)
+  }
+
+  table_data |>
+    flextable::flextable() |>
+    flextable::set_header_labels(
+      Analysis = "Analysis",
+      Outcome = "Outcome",
+      `Placebo n` = "N",
+      `Placebo baseline` = "Baseline (95% CI)",
+      `Placebo week 16` = "Week 16 (95% CI)",
+      `Placebo change` = "Change (95% CI)",
+      `Metformin n` = "N",
+      `Metformin baseline` = "Baseline (95% CI)",
+      `Metformin week 16` = "Week 16 (95% CI)",
+      `Metformin change` = "Change (95% CI)",
+      `Difference in change` = "Change Diff (95% CI)",
+      `Change z statistic` = "Test statistic",
+      `Change p value` = "p-value",
+      `Interaction estimate` = "Interaction Estimate (95% CI)",
+      `Interaction z statistic` = "Test statistic",
+      `Interaction p` = "Interaction p"
+    ) |>
+    flextable::add_header_row(
+      values = group_values,
+      colwidths = group_widths
+    ) |>
+    flextable::merge_v(j = "Analysis") |>
+    flextable::valign(j = "Analysis", valign = "top", part = "body") |>
+    flextable::theme_vanilla() |>
+    flextable::align(i = 1, align = "left", part = "header") |>
+    flextable::align(i = 2, align = "center", part = "header") |>
+    flextable::align(j = c("Analysis", "Outcome"), align = "left", part = "all") |>
+    flextable::align(
+      j = setdiff(names(table_data), c("Analysis", "Outcome")),
+      align = "center",
+      part = "body"
+    ) |>
+    flextable::vline(
+      j = c("Outcome", "Placebo change", "Metformin change"),
+      part = "all"
+    ) |>
+    flextable::autofit()
+}
+
+els_overall_table <- function() {
+  els_data <- pooled_results[["ELS"]] |>
+    dplyr::transmute(
+      `ELS outcome` = dplyr::case_when(
+        grepl("Narrative", Outcome) ~ "Narrative",
+        grepl("Conversation", Outcome) ~ "Conversation",
+        TRUE ~ Outcome
+      ),
+      `Placebo N` = n_p,
+      `Placebo baseline LS mean` = baseline_p,
+      `Placebo baseline 95% CI` = baseline_p_ci,
+      `Placebo change LS mean` = p_change,
+      `Placebo change 95% CI` = p_change_ci,
+      `Metformin N` = n_m,
+      `Metformin baseline LS mean` = baseline_m,
+      `Metformin baseline 95% CI` = baseline_m_ci,
+      `Metformin change LS mean` = m_change,
+      `Metformin change 95% CI` = m_change_ci,
+      `Baseline LS mean diff` = baseline_contrast_mean,
+      `Baseline 95% CI` = baseline_contrast_ci,
+      `Change LS mean diff` = contrast_mean,
+      `Change 95% CI` = contrast_ci,
+      `Change z` = test_statistic(contrast_stat),
+      `Change p` = p_value(contrast_p)
+    )
+
+  els_data |>
+    flextable::flextable() |>
+    flextable::set_header_labels(
+      `ELS outcome` = "ELS outcome",
+      `Placebo N` = "N",
+      `Placebo baseline LS mean` = "LS mean",
+      `Placebo baseline 95% CI` = "95% CI",
+      `Placebo change LS mean` = "LS mean",
+      `Placebo change 95% CI` = "95% CI",
+      `Metformin N` = "N",
+      `Metformin baseline LS mean` = "LS mean",
+      `Metformin baseline 95% CI` = "95% CI",
+      `Metformin change LS mean` = "LS mean",
+      `Metformin change 95% CI` = "95% CI",
+      `Baseline LS mean diff` = "LS mean diff",
+      `Baseline 95% CI` = "95% CI",
+      `Change LS mean diff` = "LS mean diff",
+      `Change 95% CI` = "95% CI",
+      `Change z` = "Test statistic",
+      `Change p` = "p-value"
+    ) |>
+    flextable::add_header_row(
+      values = c(
+        "", "", "Baseline", "16-week Change",
+        "", "Baseline", "16-week Change",
+        "Baseline", "16-week Change"
+      ),
+      colwidths = c(1, 1, 2, 2, 1, 2, 2, 2, 4)
+    ) |>
+    flextable::add_header_row(
+      values = c("", "Placebo", "Metformin", "Metformin vs. Placebo"),
+      colwidths = c(1, 5, 5, 6)
+    ) |>
+    flextable::add_header_row(
+      values = c("", "Within-Group Comparison", "Between-Group Comparison"),
+      colwidths = c(1, 10, 6)
+    ) |>
+    flextable::add_header_row(
+      values = paste0(
+        "Table 2A. ELS Primary outcomes: ",
+        "Within-Group and Between-Group Comparisons"
+      ),
+      colwidths = 17,
+      top = TRUE
+    ) |>
+    flextable::theme_vanilla() |>
+    flextable::align(j = 1, align = "left", part = "all") |>
+    flextable::align(j = 2:17, align = "center", part = "all") |>
+    flextable::align(i = 1, align = "left", part = "header") |>
+    flextable::vline(j = c(1, 6, 11), part = "all") |>
+    flextable::autofit() |>
+    apply_manuscript_layout(outcome_col = "ELS outcome")
+}
+
+els_interaction_table <- function() {
+  els_data <- dplyr::bind_rows(
+    age_results[["ELS"]],
+    molecular_results[["ELS"]]
+  ) |>
+    dplyr::transmute(
+      `ELS outcome` = dplyr::case_when(
+        grepl("Narrative", Outcome) ~ "Narrative",
+        grepl("Conversation", Outcome) ~ "Conversation",
+        TRUE ~ Outcome
+      ),
+      Group = as.character(strata_label),
+      `Placebo N` = n_p,
+      `Placebo baseline LS mean` = baseline_p,
+      `Placebo baseline 95% CI` = baseline_p_ci,
+      `Placebo change LS mean` = p_change,
+      `Placebo change 95% CI` = p_change_ci,
+      `Metformin N` = n_m,
+      `Metformin baseline LS mean` = baseline_m,
+      `Metformin baseline 95% CI` = baseline_m_ci,
+      `Metformin change LS mean` = m_change,
+      `Metformin change 95% CI` = m_change_ci,
+      `Baseline LS mean diff` = baseline_contrast_mean,
+      `Baseline 95% CI` = baseline_contrast_ci,
+      `Change LS mean diff` = contrast_mean,
+      `Change 95% CI` = contrast_ci,
+      `Change z` = test_statistic(contrast_stat),
+      `Change p` = p_value(contrast_p),
+      `Interaction estimate` = interaction_est,
+      `Interaction 95% CI` = interaction_ci,
+      `Interaction z` = test_statistic(interaction_stat),
+      `Interaction p` = p_value(interaction_p)
+    ) |>
+    dplyr::mutate(
+      `ELS outcome` = factor(
+        `ELS outcome`,
+        levels = c("Narrative", "Conversation")
+      ),
+      Group = factor(
+        Group,
+        levels = c("Age 6-11", "Age 12+", "Full", "Mosaic")
+      )
+    ) |>
+    dplyr::arrange(`ELS outcome`, Group) |>
+    dplyr::mutate(
+      `ELS outcome` = as.character(`ELS outcome`),
+      Group = as.character(Group)
+    )
+
+  els_data |>
+    flextable::flextable() |>
+    flextable::set_header_labels(
+      `ELS outcome` = "ELS outcome",
+      Group = "Group",
+      `Placebo N` = "N",
+      `Placebo baseline LS mean` = "LS mean",
+      `Placebo baseline 95% CI` = "95% CI",
+      `Placebo change LS mean` = "LS mean",
+      `Placebo change 95% CI` = "95% CI",
+      `Metformin N` = "N",
+      `Metformin baseline LS mean` = "LS mean",
+      `Metformin baseline 95% CI` = "95% CI",
+      `Metformin change LS mean` = "LS mean",
+      `Metformin change 95% CI` = "95% CI",
+      `Baseline LS mean diff` = "LS mean diff",
+      `Baseline 95% CI` = "95% CI",
+      `Change LS mean diff` = "LS mean diff",
+      `Change 95% CI` = "95% CI",
+      `Change z` = "Test statistic",
+      `Change p` = "p-value",
+      `Interaction estimate` = "Interaction*",
+      `Interaction 95% CI` = "95% CI",
+      `Interaction z` = "Test statistic",
+      `Interaction p` = "p-value"
+    ) |>
+    flextable::add_header_row(
+      values = c(
+        "", "", "", "Baseline", "16-week Change",
+        "", "Baseline", "16-week Change",
+        "Baseline", "16-week Change", "Interaction"
+      ),
+      colwidths = c(1, 1, 1, 2, 2, 1, 2, 2, 2, 4, 4)
+    ) |>
+    flextable::add_header_row(
+      values = c("", "", "Placebo", "Metformin", "Metformin vs. Placebo"),
+      colwidths = c(1, 1, 5, 5, 10)
+    ) |>
+    flextable::add_header_row(
+      values = c("", "", "Within-Group Comparison", "Between-Group Comparison"),
+      colwidths = c(1, 1, 10, 10)
+    ) |>
+    flextable::add_header_row(
+      values = paste0(
+        "Table 2B. ELS Primary outcomes: Within-Group and ",
+        "Between-Group Comparisons, by age group and molecular category"
+      ),
+      colwidths = 22,
+      top = TRUE
+    ) |>
+    flextable::merge_v(j = "ELS outcome") |>
+    flextable::merge_v(
+      j = c(
+        "Interaction estimate", "Interaction 95% CI",
+        "Interaction z", "Interaction p"
+      )
+    ) |>
+    flextable::add_footer_row(
+      values = paste0(
+        "*Interaction presents comparisons between Age 6-11 vs. Age 12+ ",
+        "or Full vs. Mosaic molecular groups."
+      ),
+      colwidths = 22
+    ) |>
+    flextable::theme_vanilla() |>
+    flextable::valign(j = "ELS outcome", valign = "center", part = "body") |>
+    flextable::align(j = 1:2, align = "left", part = "all") |>
+    flextable::align(
+      j = "ELS outcome",
+      align = "center",
+      part = "body"
+    ) |>
+    flextable::align(j = 3:22, align = "center", part = "all") |>
+    flextable::bg(
+      i = ~ Group %in% c("Age 6-11", "Age 12+"),
+      bg = "#F2F2F2",
+      part = "body"
+    ) |>
+    flextable::align(i = 1, align = "left", part = "header") |>
+    flextable::align(align = "left", part = "footer") |>
+    flextable::italic(italic = TRUE, part = "footer") |>
+    flextable::vline(j = c(2, 7, 12), part = "all") |>
+    flextable::autofit() |>
+    apply_manuscript_layout(
+      outcome_col = "ELS outcome",
+      has_group = TRUE
+    )
+}
+
+instrument_table <- function(instrument, title) {
+  pooled <- pooled_results[[instrument]] |>
+    dplyr::mutate(
+      strata_label = "All",
+      interaction_est = NA_character_,
+      interaction_ci = NA_character_,
+      interaction_stat = NA_real_,
+      interaction_p = NA_real_
+    )
+  age <- age_results[[instrument]]
+  molecular <- molecular_results[[instrument]]
+
+  if (instrument == "Vineland") {
+    keep_vineland_scores <- function(result) {
+      result |>
+        dplyr::filter(grepl("(Raw|Standard) Score", Outcome))
+    }
+    pooled <- keep_vineland_scores(pooled)
+    age <- keep_vineland_scores(age)
+    molecular <- keep_vineland_scores(molecular)
+  }
+
+  normalize_cgi <- function(result) {
+    if (instrument != "CGI") {
+      return(result)
+    }
+    result |>
+      dplyr::mutate(
+        p_change = full_p,
+        p_change_ci = full_p_ci,
+        m_change = full_m,
+        m_change_ci = full_m_ci,
+        contrast_mean = full_contrast_mean,
+        contrast_ci = full_contrast_ci
+      )
+  }
+
+  outcome_levels <- pooled$Outcome
+  instrument_data <- dplyr::bind_rows(
+    normalize_cgi(pooled),
+    normalize_cgi(age),
+    normalize_cgi(molecular)
+  ) |>
+    dplyr::transmute(
+      Outcome,
+      Group = as.character(strata_label),
+      `Placebo N` = n_p,
+      `Placebo baseline LS mean` = baseline_p,
+      `Placebo baseline 95% CI` = baseline_p_ci,
+      `Placebo change LS mean` = p_change,
+      `Placebo change 95% CI` = p_change_ci,
+      `Metformin N` = n_m,
+      `Metformin baseline LS mean` = baseline_m,
+      `Metformin baseline 95% CI` = baseline_m_ci,
+      `Metformin change LS mean` = m_change,
+      `Metformin change 95% CI` = m_change_ci,
+      `Baseline LS mean diff` = baseline_contrast_mean,
+      `Baseline 95% CI` = baseline_contrast_ci,
+      `Change LS mean diff` = contrast_mean,
+      `Change 95% CI` = contrast_ci,
+      `Change z` = test_statistic(contrast_stat),
+      `Change p` = p_value(contrast_p),
+      `Interaction estimate` = interaction_est,
+      `Interaction 95% CI` = interaction_ci,
+      `Interaction z` = test_statistic(interaction_stat),
+      `Interaction p` = p_value(interaction_p)
+    ) |>
+    dplyr::mutate(
+      Outcome = factor(Outcome, levels = outcome_levels),
+      Group = factor(
+        Group,
+        levels = c("All", "Age 6-11", "Age 12+", "Full", "Mosaic")
+      )
+    ) |>
+    dplyr::arrange(Outcome, Group) |>
+    dplyr::mutate(
+      Outcome = as.character(Outcome),
+      Group = as.character(Group)
+    )
+
+  instrument_data |>
+    flextable::flextable() |>
+    flextable::set_header_labels(
+      Outcome = "Outcome",
+      Group = "Group",
+      `Placebo N` = "N",
+      `Placebo baseline LS mean` = "LS mean",
+      `Placebo baseline 95% CI` = "95% CI",
+      `Placebo change LS mean` = "LS mean",
+      `Placebo change 95% CI` = "95% CI",
+      `Metformin N` = "N",
+      `Metformin baseline LS mean` = "LS mean",
+      `Metformin baseline 95% CI` = "95% CI",
+      `Metformin change LS mean` = "LS mean",
+      `Metformin change 95% CI` = "95% CI",
+      `Baseline LS mean diff` = "LS mean diff",
+      `Baseline 95% CI` = "95% CI",
+      `Change LS mean diff` = "LS mean diff",
+      `Change 95% CI` = "95% CI",
+      `Change z` = "Test statistic",
+      `Change p` = "p-value",
+      `Interaction estimate` = "Interaction*",
+      `Interaction 95% CI` = "95% CI",
+      `Interaction z` = "Test statistic",
+      `Interaction p` = "p-value"
+    ) |>
+    flextable::add_header_row(
+      values = c(
+        "", "", "", "Baseline", "16-week Change",
+        "", "Baseline", "16-week Change",
+        "Baseline", "16-week Change", "Interaction"
+      ),
+      colwidths = c(1, 1, 1, 2, 2, 1, 2, 2, 2, 4, 4)
+    ) |>
+    flextable::add_header_row(
+      values = c("", "", "Placebo", "Metformin", "Metformin vs. Placebo"),
+      colwidths = c(1, 1, 5, 5, 10)
+    ) |>
+    flextable::add_header_row(
+      values = c("", "", "Within-Group Comparison", "Between-Group Comparison"),
+      colwidths = c(1, 1, 10, 10)
+    ) |>
+    flextable::add_header_row(
+      values = title,
+      colwidths = 22,
+      top = TRUE
+    ) |>
+    flextable::merge_v(j = "Outcome") |>
+    flextable::merge_v(
+      j = c(
+        "Interaction estimate", "Interaction 95% CI",
+        "Interaction z", "Interaction p"
+      )
+    ) |>
+    flextable::add_footer_row(
+      values = paste0(
+        "*Interaction presents comparisons between Age 6-11 vs. Age 12+ ",
+        "or Full vs. Mosaic molecular groups."
+      ),
+      colwidths = 22
+    ) |>
+    flextable::theme_vanilla() |>
+    flextable::valign(j = "Outcome", valign = "center", part = "body") |>
+    flextable::align(j = 1:2, align = "left", part = "all") |>
+    flextable::align(
+      j = "Outcome",
+      align = "center",
+      part = "body"
+    ) |>
+    flextable::align(j = 3:22, align = "center", part = "all") |>
+    flextable::bg(
+      i = ~ Group %in% c("Age 6-11", "Age 12+"),
+      bg = "#F2F2F2",
+      part = "body"
+    ) |>
+    flextable::align(i = 1, align = "left", part = "header") |>
+    flextable::align(align = "left", part = "footer") |>
+    flextable::italic(italic = TRUE, part = "footer") |>
+    flextable::vline(j = c(2, 7, 12), part = "all") |>
+    flextable::autofit() |>
+    apply_manuscript_layout(
+      outcome_col = "Outcome",
+      has_group = TRUE
+    )
+}
+
+demographic_variables <- c(
+  "demo_age", "sex", "Race", "Ethnicity", "weight_kg",
+  "leit3_nv_iq", "cgis_soi_fct", "Molecular.Category"
+)
+
+demographic_labels <- list(
+  demo_age = "Age (years)",
+  sex = "Sex",
+  Race = "Race",
+  Ethnicity = "Ethnicity",
+  weight_kg = "Weight (kg)",
+  leit3_nv_iq = "Nonverbal IQ",
+  cgis_soi_fct = "CGI severity of illness",
+  Molecular.Category = "Molecular category"
+)
+
+primary_demographics <- summarize_demographics_ancova(
+  dataset = met_analytic,
+  outcome_vars = c("nar_ndw50_a", "con_ndw50_a"),
+  demo_vars = demographic_variables,
+  demo_labels = demographic_labels,
+  age_stratify = TRUE,
+  demo_age_var = "demo_age"
+)
+
+# Combine the main analytic data with the separately prepared Toolbox and
+# eye-tracking outcomes so the secondary cohort is the union of participants
+# included in at least one secondary ANCOVA.
+secondary_analysis_data <- data |>
+  dplyr::left_join(
+    tlbx_ancova_data |>
+      dplyr::select(
+        fxs_sts_id, redcap_event_name, dplyr::all_of(tlbx_var)
+      ),
+    by = c("fxs_sts_id", "redcap_event_name")
+  ) |>
+  dplyr::mutate(
+    Visit = dplyr::case_when(
+      redcap_event_name == "Baseline Visit (Visit 1)" ~ 1,
+      redcap_event_name == "Week 16 (Visit 3/Early Term)" ~ 3,
+      TRUE ~ NA_real_
+    )
+  ) |>
+  dplyr::left_join(
+    eye_ancova_zscore_data |>
+      dplyr::select(
+        fxs_sts_id, Visit, dplyr::all_of(eye_zscore_var)
+      ),
+    by = c("fxs_sts_id", "Visit")
+  )
+
+secondary_variables <- c(
+  "bmi",
+  "abc_comp_rev", "ss_i_irrit_rev", "ss_ii_leth_rev", "ss_iii_stereo_rev",
+  "ss_iv_hyper_rev", "ss_v_inapp_rev", "ss_vi_socavoid_rev",
+  "adams_manic", "adams_depress", "adams_avoid", "adams_anxious",
+  "adams_obsess",
+  "pql_pf_tot", "pql_ef_tot", "pql_socf_tot", "pql_schf_tot",
+  "cshq_ts",
+  "snap_adhd_combtot", "snap_odd_tot",
+  "vas_tb1_beh", "vas_tb2_lang", "vas_tb3_eat",
+  "vabs3_rc_ss", "vabs3_ec_rs", "vabs3_wc_rs", "vabs3_pd_rs",
+  "vabs3_dd_rs", "vabs3_cd_rs", "vabs3_is_rs", "vabs3_ps_rs",
+  "vabs3_cs_rs", "vabs3_ac_ss", "vabs3_c_ss", "vabs3_dl_ss",
+  "vabs3_s_ss",
+  "tcb_read_analytic", "tcb_vocb_analytic", "tcb_ptrncomp_analytic",
+  "tcb_dccs_analytic", "tcb_flnkr_analytic", "tcb_picseq_analytic",
+  "tcb_crystl_analytic",
+  "All_Face_Pct_vP_z", "Eyes_zscore", "Nose_zscore", "Mouth_zscore"
+)
+
+secondary_demographics <- summarize_demographics_ancova(
+  dataset = secondary_analysis_data,
+  outcome_vars = secondary_variables,
+  demo_vars = demographic_variables,
+  demo_labels = demographic_labels,
+  age_stratify = TRUE,
+  demo_age_var = "demo_age"
+)
+
+biomarker_demographics <- summarize_demographics_ancova(
+  dataset = biomarker_data,
+  outcome_vars = biomarker_var,
+  demo_vars = demographic_variables,
+  demo_labels = demographic_labels,
+  age_stratify = TRUE,
+  demo_age_var = "demo_age"
+)
+
+format_supplemental_demographics <- function(tbl) {
+  table_data <- tbl$inputs$data
+  participant_row <- tibble::tibble(
+    variable = NA_character_,
+    var_type = NA_character_,
+    row_type = "label",
+    var_label = "Participants, No",
+    label = "Participants, No",
+    stat_1 = as.character(sum(table_data$Treatment == "Placebo", na.rm = TRUE)),
+    stat_2 = as.character(sum(table_data$Treatment == "Metformin", na.rm = TRUE)),
+    stat_0 = as.character(nrow(table_data))
+  )
+
+  tbl |>
+    gtsummary::modify_table_body(
+      ~ dplyr::bind_rows(participant_row, .x) |>
+        dplyr::mutate(
+          label = dplyr::case_when(
+            row_type == "label" & var_type == "continuous" ~
+              paste0(label, ", mean (SD)"),
+            row_type == "label" &
+              var_type %in% c("categorical", "dichotomous") ~
+              paste0(label, ", n (%)"),
+            TRUE ~ label
+          )
+        )
+    ) |>
+    gtsummary::modify_header(
+      stat_1 = "**Placebo**",
+      stat_2 = "**Metformin**",
+      stat_0 = "**Total**"
+    ) |>
+    gtsummary::modify_column_hide(
+      columns = gtsummary::starts_with("p.value")
+    ) |>
+    gtsummary::modify_footnote(
+      gtsummary::all_stat_cols() ~ NA
+    )
+}
+
+format_supplemental_demographics_set <- function(demographics) {
+  tables <- lapply(
+    demographics[c("all", "age_6_11", "age_12_up")],
+    format_supplemental_demographics
+  )
+  tables$merged <- gtsummary::tbl_merge(
+    tbls = tables,
+    tab_spanner = c("**All**", "**Age 6-11**", "**Age 12+**")
+  )
+  tables
+}
+
+primary_demographics <- format_supplemental_demographics_set(
+  primary_demographics
+)
+secondary_demographics <- format_supplemental_demographics_set(
+  secondary_demographics
+)
+biomarker_demographics <- format_supplemental_demographics_set(
+  biomarker_demographics
+)
+
+if (!exists("met_baseline_iq")) {
+  met_baseline_iq <- met_combined |>
+    dplyr::group_by(fxs_sts_id) |>
+    tidyr::fill(demo_age, .direction = "down") |>
+    tidyr::fill(leit3_nv_iq, .direction = "down") |>
+    dplyr::ungroup() |>
+    dplyr::mutate(
+      Treatment = factor(Treatment, levels = c("Placebo", "Metformin"))
+    ) |>
+    dplyr::filter(
+      redcap_event_name == "Baseline Visit (Visit 1)",
+      rand_inclyn == "Yes" | rand_code %in% c("1-035", "1-040"),
+      leit3_nv_iq < 85
+    )
+}
+
+baseline_iq_demographic_data <- met_baseline_iq |>
+  dplyr::mutate(
+    cgis_soi_fct = dplyr::case_when(
+      cgis_soi %in% c("1 = Normal", "2 = Borderline Ill") ~
+        "< 3 = Normal, Borderline Ill",
+      TRUE ~ cgis_soi
+    ) |>
+      factor(
+        levels = c(
+          "< 3 = Normal, Borderline Ill",
+          "3 = Mildly Ill", "4 = Moderately Ill", "5 = Markedly Ill",
+          "6 = Severely Ill", "7 = Among the Most Extremely Ill Patients"
+        )
+      ),
+    age_group = dplyr::case_when(
+      demo_age < 12 ~ "Age 6-11",
+      demo_age >= 12 ~ "Age 12+"
+    ) |>
+      factor(levels = c("Age 6-11", "Age 12+")),
+    # patient with missing value received Metformin
+    Treatment = forcats::fct_na_value_to_level(Treatment, level = "Metformin")
+  )
+
+baseline_iq_summary <- function(dataset) {
+  dataset |>
+    gtsummary::tbl_summary(
+      by = Treatment,
+      label = demographic_labels,
+      type = c(demo_age, weight_kg, leit3_nv_iq) ~ "continuous",
+      statistic = c(demo_age, weight_kg, leit3_nv_iq) ~ "{mean} ({sd})",
+      include = dplyr::all_of(demographic_variables),
+      digits = list(c(demo_age, weight_kg, leit3_nv_iq) ~ c(1, 1, 0, 0, 0)),
+      missing_text = "Missing"
+    ) |>
+    gtsummary::add_overall(last = TRUE) |>
+    gtsummary::modify_table_body(
+      ~ .x |>
+        dplyr::filter(
+          !(
+            row_type == "level" &
+              dplyr::if_all(
+                .cols = gtsummary::all_stat_cols(),
+                ~ .x == "0 (0%)"
+              )
+          )
+        )
+    )
+}
+
+baseline_iq_demographics <- list(
+  all = baseline_iq_summary(baseline_iq_demographic_data),
+  age_6_11 = baseline_iq_summary(
+    dplyr::filter(baseline_iq_demographic_data, age_group == "Age 6-11")
+  ),
+  age_12_up = baseline_iq_summary(
+    dplyr::filter(baseline_iq_demographic_data, age_group == "Age 12+")
+  )
+)
+
+baseline_iq_demographics$merged <- gtsummary::tbl_merge(
+  tbls = baseline_iq_demographics,
+  tab_spanner = c("**All**", "**Age 6-11**", "**Age 12+**")
+)
+```
+
+**Table of content:**
+
+Table 1. Demographic characteristics of the primary cohort
+
+Table 2A. ELS outcomes, overall
+
+Table 2B. ELS outcomes, by age and molecular category
+
+Table 3. ABC
+
+Table 4. ADAMS
+
+Table 5. PedsQL
+
+Table 6. CSHQ
+
+Suppl. Table 1. Demographic characteristics of the secondary outcome cohort
+
+Suppl Table 2. Concomitant Medications
+
+Suppl Table 3 Adverse events
+
+.Suppl Table 4. Vineland
+
+Suppl Table 5. BMI
+
+Suppl Table 6. CGI-Improvement
+
+Suppl Table 7. SNAP-IV
+
+Suppl Table 8. VAS
+
+Supp Table 9. Average metformin/placebo dose (mg/kg) by age group
+
+Suppl Table 10. Demographic characteristics of the biomarker study cohort
+
+Suppl Table 11. NIH toolbox
+
+Suppl Table 12. Eye Tracking
+
+Suppl Table 13. Exploratory Biomarkers
+
+\newpage
+
+# Main tables
+
+```{r}
+#| label: table-primary-cohort
+
+table1_ft <- primary_demographics$merged |>
+  # hide p-value columns
+  gtsummary::modify_column_hide(
+    columns = gtsummary::starts_with("p.value")
+  ) |> 
+  gtsummary::as_flex_table() |>
+  flextable::fontsize(size = 6, part = "all") |>
+  flextable::padding(padding = 1, part = "all") |>
+  flextable::padding(
+    i = which(primary_demographics$merged$table_body$row_type == "level"),
+    j = 1,
+    padding.left = 8,
+    part = "body"
+  ) |>
+  flextable::autofit()
+
+table1_ft |>
+  flextable::add_header_row(
+    values = "Table 1. Characteristics of the primary outcome efficacy cohort, overall and by age group.",
+    colwidths = ncol(table1_ft$body$dataset),
+    top = TRUE
+  ) |>
+  flextable::fontsize(size = 6, part = "all") |>
+  flextable::align(i = 1, align = "left", part = "header") |>
+  flextable::set_table_properties(layout = "autofit", width = 1)
+```
+
+\newpage
+
+```{r}
+#| label: table-els-overall
+
+els_overall_table()
+```
+
+\newpage
+
+```{r}
+#| label: table-els-stratified
+
+els_interaction_table()
+```
+
+\newpage
+
+```{r}
+#| label: table-abc
+
+instrument_table(
+  "ABC",
+  paste0(
+    "Table 3. ABC: Within-Group and Between-Group Comparisons, ",
+    "in all and by age group and molecular category"
+  )
+)
+```
+
+\newpage
+
+```{r}
+#| label: table-adams
+
+instrument_table(
+  "ADAMS",
+  paste0(
+    "Table 4. ADAMS: Within-Group and Between-Group Comparisons, ",
+    "in all and by age group and molecular category"
+  )
+)
+```
+
+\newpage
+
+```{r}
+#| label: table-pedsql
+
+instrument_table(
+  "PedsQL",
+  paste0(
+    "Table 5. PedsQL: Within-Group and Between-Group Comparisons, ",
+    "in all and by age group and molecular category"
+  )
+)
+```
+
+\newpage
+
+```{r}
+#| label: table-cshq
+
+instrument_table(
+  "CSHQ",
+  paste0(
+    "Table 6. CSHQ: Within-Group and Between-Group Comparisons, ",
+    "in all and by age group and molecular category"
+  )
+)
+```
+
+\newpage
+
+# Supplementary tables
+
+```{r}
+#| label: supplemental-secondary-demographics
+
+secondary_demographics_ft <- secondary_demographics$merged |>
+  gtsummary::as_flex_table() |>
+  flextable::fontsize(size = 6, part = "all") |>
+  flextable::padding(padding = 1, part = "all") |>
+  flextable::padding(
+    i = which(secondary_demographics$merged$table_body$row_type == "level"),
+    j = 1,
+    padding.left = 8,
+    part = "body"
+  ) |>
+  flextable::autofit()
+
+secondary_demographics_ft <- secondary_demographics_ft |>
+  flextable::add_header_row(
+    values = paste0(
+      "Supplementary Table 1. Baseline characteristics of patients included ",
+      "in any secondary analysis, overall and by age group."
+    ),
+    colwidths = ncol(secondary_demographics_ft$body$dataset),
+    top = TRUE
+  ) |>
+  flextable::fontsize(size = 6, part = "all") |>
+  flextable::align(i = 1, align = "left", part = "header") |>
+  flextable::set_table_properties(layout = "autofit", width = 1)
+
+secondary_demographics_ft
+```
+
+\newpage
+
+```{r}
+#| label: supplemental-medications
+
+medication_file <- c(
+  file.path(
+    getwd(),
+    "inst/extdata",
+    "Metformin All Medications UCD + EDM + Montr, all med data_06232025.xlsx"
+  ),
+  file.path(
+    "..",
+    "extdata",
+    "Metformin All Medications UCD + EDM + Montr, all med data_06232025.xlsx"
+  )
+)
+medication_file <- medication_file[file.exists(medication_file) == TRUE]
+
+if (is.na(medication_file)) {
+  stop("Could not find the source medication workbook.")
+}
+
+analytic_ids <- met_analytic |>
+  dplyr::select(fxs_sts_id, rand_code) |>
+  dplyr::filter(rand_code != "") |>
+  dplyr::distinct()
+
+medication_data <- openxlsx::read.xlsx(medication_file) |>
+  dplyr::mutate(
+    rand_code = dplyr::if_else(
+      is.na(rand_code),
+      `Participant.ID.#`,
+      rand_code
+    )
+  ) |>
+  dplyr::filter(
+    rand_code %in% c(analytic_ids$fxs_sts_id, analytic_ids$rand_code)
+  ) |>
+  dplyr::rename(
+    adhd = `On.ADHD.Medication?`,
+    anxiety = Anxiety.Medication
+  ) |>
+  dplyr::select(rand_code, Treatment:anxiety) |>
+  dplyr::mutate(
+    dplyr::across(
+      c(adhd, anxiety),
+      ~ dplyr::if_else(.x == "Maybe??", "Yes", trimws(.x))
+    ),
+    dplyr::across(
+      c(psychoanaleptic:`vitamin/supplements`),
+      ~ as.numeric(.x)
+    ),
+    dplyr::across(
+      c(psychoanaleptic:`vitamin/supplements`),
+      ~ dplyr::coalesce(.x, 0)
+    ),
+    `adhd & anxiety` = dplyr::if_else(
+      adhd == "Yes" & anxiety == "Yes",
+      "Yes",
+      "No"
+    ),
+    Treatment = dplyr::case_when(
+      rand_code == "1-040" ~ "Metformin",
+      rand_code == "1-035" ~ "Placebo",
+      TRUE ~ Treatment
+    ),
+    Treatment = factor(Treatment, levels = c("Placebo", "Metformin"))
+  )
+
+medication_summary <- medication_data |>
+  gtsummary::tbl_summary(
+    by = Treatment,
+    include = c(psychoanaleptic:`adhd & anxiety`),
+    label = list(
+      psychoanaleptic ~ "Psychoanaleptic",
+      psycholeptic ~ "Psycholeptic",
+      antiepileptic ~ "Antiepileptic",
+      analgesic ~ "Analgesic",
+      hormonal.replacement ~ "Hormonal replacement",
+      immunomodulator ~ "Immunomodulator",
+      asthma ~ "Asthma",
+      `antinausea/reflux` ~ "Antinausea/reflux",
+      contraceptive ~ "Contraceptive",
+      antihypertensive ~ "Antihypertensive",
+      `antibacterial/viral` ~ "Antibacterial/viral",
+      antidiarrheal ~ "Antidiarrheal",
+      `antihistamine/allergy` ~ "Antihistamine/allergy",
+      lipid.modifying ~ "Lipid-modifying",
+      `vitamin/supplements` ~ "Vitamin/supplements",
+      adhd ~ "ADHD medication",
+      anxiety ~ "Anxiety medication",
+      `adhd & anxiety` ~ "ADHD and anxiety medications"
+    ),
+    missing_text = "Missing"
+  ) |>
+  gtsummary::add_overall(
+    col_label = "**All** \n N = {gtsummary::style_number(N)}"
+  ) |>
+  gtsummary::add_p(
+    test = gtsummary::everything() ~ "fisher.test",
+    pvalue_fun = gtsummary::label_style_pvalue(digits = 2)
+  ) |> 
+  gtsummary::modify_footnote(
+    gtsummary::all_stat_cols() ~ NA,
+    p.value ~ "p-value determined by Fisher's exact test."
+  ) |> 
+  gtsummary::modify_table_body(
+    ~ .x |> 
+      dplyr::relocate(
+        stat_2,
+        .before = stat_1
+      )
+  )
+
+medication_ft <- medication_summary |>
+  gtsummary::as_flex_table() |>
+  flextable::fontsize(size = 6, part = "all") |>
+  flextable::padding(padding = 1, part = "all")
+
+medication_ft <- medication_ft |>
+  flextable::add_header_row(
+    values = paste0(
+      "Supplementary Table 2. Concomitant medication use by ",
+      "treatment group."
+    ),
+    colwidths = ncol(medication_ft$body$dataset),
+    top = TRUE
+  ) |>
+  flextable::fontsize(size = 6, part = "all") |>
+  flextable::align(i = 1, align = "left", part = "header") |>
+  flextable::set_table_properties(layout = "autofit", width = 1)
+
+medication_ft
+```
+
+\newpage
+
+```{r}
+#| label: supplemental-adverse-events
+
+adverse_event_file <- c(
+  file.path(
+    getwd(),
+    "inst/extdata",
+    "Adverse Events Metfomrin_06272025.xlsx"
+  ),
+  file.path(
+    "..",
+    "extdata",
+    "Adverse Events Metfomrin_06272025.xlsx"
+  )
+)
+adverse_event_file <- adverse_event_file[file.exists(adverse_event_file) == TRUE]
+
+if (is.na(adverse_event_file)) {
+  stop("Could not find the source adverse-event workbook.")
+}
+
+adverse_event_source <- readxl::read_xlsx(adverse_event_file)
+adverse_event_columns <- names(adverse_event_source)
+
+n_placebo <- 59
+n_metformin <- 61
+placebo_exposure <- (16 / 52) * n_placebo
+metformin_exposure <- (16 / 52) * n_metformin
+overall_exposure <- placebo_exposure + metformin_exposure
+
+sum_unless_all_missing <- function(data) {
+  dplyr::if_else(
+    rowSums(!is.na(data)) == 0,
+    NA_real_,
+    rowSums(data, na.rm = TRUE)
+  )
+}
+
+rate_ratio_p <- function(placebo_events, metformin_events) {
+  if (anyNA(c(placebo_events, metformin_events))) {
+    return(NA_real_)
+  }
+
+  rateratio.test::rateratio.test(
+    x = c(placebo_events, metformin_events),
+    n = c(placebo_exposure, metformin_exposure)
+  )$p.value
+}
+
+subject_p <- function(placebo_subjects, metformin_subjects) {
+  if (all(is.na(c(placebo_subjects, metformin_subjects)))) {
+    return(NA_real_)
+  }
+
+  placebo_subjects <- dplyr::coalesce(placebo_subjects, 0)
+  metformin_subjects <- dplyr::coalesce(metformin_subjects, 0)
+
+  stats::fisher.test(
+    matrix(
+      c(
+        placebo_subjects,
+        n_placebo - placebo_subjects,
+        metformin_subjects,
+        n_metformin - metformin_subjects
+      ),
+      nrow = 2,
+      byrow = TRUE
+    )
+  )$p.value
+}
+
+format_subject_count <- function(x, denominator) {
+  dplyr::if_else(
+    is.na(x),
+    "",
+    paste0(
+      formatC(x, format = "f", digits = 0),
+      " (",
+      formatC(100 * x / denominator, format = "f", digits = 0),
+      "%)"
+    )
+  )
+}
+
+format_adverse_event_p <- function(x) {
+  dplyr::if_else(
+    is.na(x),
+    "",
+    formatC(x, format = "f", digits = 3)
+  )
+}
+
+adverse_event_data <- adverse_event_source |>
+  dplyr::transmute(
+    AE = .data[[adverse_event_columns[1]]],
+    placebo_subjects = sum_unless_all_missing(
+      dplyr::pick(dplyr::all_of(adverse_event_columns[c(2, 4)]))
+    ),
+    placebo_events = as.numeric(.data[[adverse_event_columns[7]]]),
+    metformin_subjects = sum_unless_all_missing(
+      dplyr::pick(dplyr::all_of(adverse_event_columns[c(9, 11)]))
+    ),
+    metformin_events = as.numeric(.data[[adverse_event_columns[14]]])
+  ) |>
+  dplyr::filter(
+    !is.na(AE),
+    AE != paste0(
+      "For investigations/Blood work, we are adding only if it was ",
+      "clinically significant and was a change from baseline"
+    )
+  ) |>
+  dplyr::mutate(
+    AE = stringr::str_squish(AE),
+    subjects_missing = is.na(placebo_subjects) & is.na(metformin_subjects),
+    placebo_subjects = dplyr::coalesce(placebo_subjects, 0),
+    metformin_subjects = dplyr::coalesce(metformin_subjects, 0),
+    overall_subjects = dplyr::if_else(
+      subjects_missing,
+      NA_real_,
+      placebo_subjects + metformin_subjects
+    ),
+    overall_events = sum_unless_all_missing(
+      dplyr::pick(placebo_events, metformin_events)
+    ),
+    overall_ir = overall_events / overall_exposure,
+    placebo_ir = placebo_events / placebo_exposure,
+    metformin_ir = metformin_events / metformin_exposure,
+    event_p = mapply(
+      rate_ratio_p,
+      placebo_events,
+      metformin_events
+    ),
+    subject_p = mapply(
+      subject_p,
+      dplyr::if_else(subjects_missing, NA_real_, placebo_subjects),
+      dplyr::if_else(subjects_missing, NA_real_, metformin_subjects)
+    )
+  )
+
+adverse_event_table <- adverse_event_data |>
+  dplyr::transmute(
+    `Adverse event` = AE,
+    `Overall subjects` = format_subject_count(
+      overall_subjects,
+      n_placebo + n_metformin
+    ),
+    `Overall events` = overall_events,
+    `Overall IR` = dplyr::if_else(
+      is.na(overall_ir),
+      "",
+      formatC(overall_ir, format = "f", digits = 2)
+    ),
+    `Placebo subjects` = format_subject_count(
+      dplyr::if_else(subjects_missing, NA_real_, placebo_subjects),
+      n_placebo
+    ),
+    `Placebo events` = placebo_events,
+    `Placebo IR` = dplyr::if_else(
+      is.na(placebo_ir),
+      "",
+      formatC(placebo_ir, format = "f", digits = 2)
+    ),
+    `Metformin subjects` = format_subject_count(
+      dplyr::if_else(subjects_missing, NA_real_, metformin_subjects),
+      n_metformin
+    ),
+    `Metformin events` = metformin_events,
+    `Metformin IR` = dplyr::if_else(
+      is.na(metformin_ir),
+      "",
+      formatC(metformin_ir, format = "f", digits = 2)
+    ),
+    `Subject p` = format_adverse_event_p(subject_p),
+    `Event p` = format_adverse_event_p(event_p)
+  )
+
+significant_subject_p_rows <- which(
+  suppressWarnings(as.numeric(adverse_event_table$`Subject p`)) < 0.05
+)
+significant_event_p_rows <- which(
+  suppressWarnings(as.numeric(adverse_event_table$`Event p`)) < 0.05
+)
+incidence_rate_only_rows <- which(
+  adverse_event_table$`Event p` != "" &
+    adverse_event_table$`Subject p` == ""
+)
+adverse_event_section <- cumsum(
+  seq_len(nrow(adverse_event_table)) %in% incidence_rate_only_rows
+)
+shaded_adverse_event_rows <- which(adverse_event_section %% 2 == 1)
+
+adverse_event_ft <- adverse_event_table |>
+  flextable::flextable() |>
+  flextable::set_header_labels(
+    `Adverse event` = "Adverse event",
+    `Overall subjects` = "N of Subjects (%)",
+    `Overall events` = "Total events, n",
+    `Overall IR` = paste0(
+      "Incidence Rate (PY ",
+      formatC(overall_exposure, format = "f", digits = 2),
+      ")"
+    ),
+    `Placebo subjects` = "N of Subjects (%)",
+    `Placebo events` = "Total events, n",
+    `Placebo IR` = paste0(
+      "Incidence Rate (PY ",
+      formatC(placebo_exposure, format = "f", digits = 2),
+      ")"
+    ),
+    `Metformin subjects` = "N of Subjects (%)",
+    `Metformin events` = "Total events, n",
+    `Metformin IR` = paste0(
+      "Incidence Rate (PY ",
+      formatC(metformin_exposure, format = "f", digits = 2),
+      ")"
+    ),
+    `Subject p` = "N of subjects, p-value",
+    `Event p` = "Incidence rate, p-value"
+  ) |>
+  flextable::add_header_row(
+    values = c(
+      "",
+      "Overall",
+      "Placebo",
+      "Metformin",
+      "Placebo vs. Metformin"
+    ),
+    colwidths = c(1, 3, 3, 3, 2)
+  ) |>
+  flextable::add_header_row(
+    values = paste0(
+      "Supplementary Table 3. Adverse events by treatment group."
+    ),
+    colwidths = ncol(adverse_event_table),
+    top = TRUE
+  ) |>
+  flextable::add_footer_row(
+    values = paste0(
+      "IR, incidence rate per person-year; PY, person-years. Event p-values ",
+      "compare incidence rates using an exact rate-ratio test; subject ",
+      "p-values use Fisher's exact test."
+    ),
+    colwidths = ncol(adverse_event_table)
+  ) |>
+  flextable::fontsize(size = 6, part = "all") |>
+  flextable::padding(padding = 1, part = "all") |>
+  flextable::align(i = 1, align = "left", part = "header") |>
+  flextable::align(j = 1, align = "left", part = "all") |>
+  flextable::align(j = 2:ncol(adverse_event_table), align = "center", part = "all") |>
+  flextable::bg(
+    i = shaded_adverse_event_rows,
+    bg = "#F2F2F2",
+    part = "body"
+  ) |>
+  flextable::bold(
+    i = significant_subject_p_rows,
+    j = "Subject p",
+    part = "body"
+  ) |>
+  flextable::bold(
+    i = significant_event_p_rows,
+    j = "Event p",
+    part = "body"
+  ) |>
+  flextable::bold(
+    i = incidence_rate_only_rows,
+    j = "Adverse event",
+    part = "body"
+  ) |>
+  flextable::italic(part = "footer") |>
+  flextable::set_table_properties(layout = "autofit", width = 1) |>
+  flextable::autofit()
+
+adverse_event_ft
+```
+
+\newpage
+
+```{r}
+#| label: supplemental-vineland
+
+instrument_table(
+  "Vineland",
+  paste0(
+    "Supplementary Table 4. Vineland: Within-Group and Between-Group ",
+    "Comparisons, in all and by age group and molecular category"
+  )
+)
+```
+
+\newpage
+
+```{r}
+#| label: supplemental-bmi
+
+instrument_table(
+  "BMI",
+  paste0(
+    "Supplementary Table 5. BMI: Within-Group and Between-Group Comparisons, ",
+    "in all and by age group and molecular category"
+  )
+)
+```
+
+\newpage
+
+```{r}
+#| label: supplemental-cgi
+
+instrument_table(
+  "CGI",
+  paste0(
+    "Supplementary Table 6. CGI-Improvement: Within-Group and Between-Group ",
+    "Comparisons, in all and by age group and molecular category"
+  )
+)
+```
+
+\newpage
+
+```{r}
+#| label: supplemental-snap
+
+instrument_table(
+  "SNAP-IV",
+  paste0(
+    "Supplementary Table 7. SNAP-IV: Within-Group and Between-Group ",
+    "Comparisons, in all and by age group and molecular category"
+  )
+)
+```
+
+\newpage
+
+```{r}
+#| label: supplemental-vas
+
+instrument_table(
+  "VAS",
+  paste0(
+    "Supplementary Table 8. VAS: Within-Group and Between-Group Comparisons, ",
+    "in all and by age group and molecular category"
+  )
+)
+```
+
+\newpage
+
+```{r}
+#| label: supplemental-drug-dose
+
+run_qmd_chunk(
+  "metformin_drug_dosage_comparison.qmd",
+  "data-steps"
+)
+run_qmd_chunk(
+  "metformin_drug_dosage_comparison.qmd",
+  "construct-tables"
+)
+
+drug_age_results <- drug_age$table_body
+drug_molecular_results <- drug_molec$table_body
+
+format_dose_p_value <- function(x) {
+  format(
+    x,
+    digits = 3,
+    scientific = FALSE,
+    trim = TRUE
+  )
+}
+
+drug_dose_table <- tibble::tibble(
+  Characteristic = "Maximum tolerated dose (mg/kg), mean (SD)",
+  `Placebo age 6-11` = drug_age_results$stat_1_1,
+  `Placebo age 12+` = drug_age_results$stat_2_1,
+  `Placebo age p` = format_dose_p_value(drug_age_results$p.value_1),
+  `Placebo full` = drug_molecular_results$stat_1_1,
+  `Placebo mosaic` = drug_molecular_results$stat_2_1,
+  `Placebo molecular p` = format_dose_p_value(
+    drug_molecular_results$p.value_1
+  ),
+  `Metformin age 6-11` = drug_age_results$stat_1_2,
+  `Metformin age 12+` = drug_age_results$stat_2_2,
+  `Metformin age p` = format_dose_p_value(drug_age_results$p.value_2),
+  `Metformin full` = drug_molecular_results$stat_1_2,
+  `Metformin mosaic` = drug_molecular_results$stat_2_2,
+  `Metformin molecular p` = format_dose_p_value(
+    drug_molecular_results$p.value_2
+  )
+)
+
+drug_dose_ft <- drug_dose_table |>
+  flextable::flextable() |>
+  flextable::set_header_labels(
+    Characteristic = "Characteristic",
+    `Placebo age 6-11` = "Age 6-11",
+    `Placebo age 12+` = "Age 12+",
+    `Placebo age p` = "p-value",
+    `Placebo full` = "Full",
+    `Placebo mosaic` = "Mosaic",
+    `Placebo molecular p` = "p-value",
+    `Metformin age 6-11` = "Age 6-11",
+    `Metformin age 12+` = "Age 12+",
+    `Metformin age p` = "p-value",
+    `Metformin full` = "Full",
+    `Metformin mosaic` = "Mosaic",
+    `Metformin molecular p` = "p-value"
+  ) |>
+  flextable::add_header_row(
+    values = c("", "Placebo", "Metformin"),
+    colwidths = c(1, 6, 6)
+  ) |>
+  flextable::add_header_row(
+    values = paste0(
+      "Supplementary Table 9. Maximum tolerated drug dose by age group ",
+      "and molecular category."
+    ),
+    colwidths = ncol(drug_dose_table),
+    top = TRUE
+  ) |>
+  flextable::add_footer_row(
+    values = paste0(
+      "p-values compare subgroups within each treatment arm using ",
+      "two-sample t-tests."
+    ),
+    colwidths = ncol(drug_dose_table)
+  ) |>
+  flextable::fontsize(size = 6, part = "all") |>
+  flextable::padding(padding = 1, part = "all") |>
+  flextable::align(i = 1, align = "left", part = "header") |>
+  flextable::align(j = "Characteristic", align = "left") |>
+  flextable::align(
+    j = setdiff(names(drug_dose_table), "Characteristic"),
+    align = "center"
+  ) |>
+  flextable::italic(part = "footer") |>
+  flextable::set_table_properties(layout = "autofit", width = 1) |>
+  flextable::autofit()
+
+drug_dose_ft
+```
+
+\newpage
+
+```{r}
+#| label: supplemental-biomarker-demographics
+
+biomarker_demographics_ft <- biomarker_demographics$merged |>
+  gtsummary::as_flex_table() |>
+  flextable::fontsize(size = 6, part = "all") |>
+  flextable::padding(padding = 1, part = "all") |>
+  flextable::padding(
+    i = which(biomarker_demographics$merged$table_body$row_type == "level"),
+    j = 1,
+    padding.left = 8,
+    part = "body"
+  ) |>
+  flextable::autofit()
+
+biomarker_demographics_ft <- biomarker_demographics_ft |>
+  flextable::add_header_row(
+    values = paste0(
+      "Supplementary Table 10. Baseline characteristics of patients included ",
+      "in the biomarker analysis, overall and by age group."
+    ),
+    colwidths = ncol(biomarker_demographics_ft$body$dataset),
+    top = TRUE
+  ) |>
+  flextable::fontsize(size = 6, part = "all") |>
+  flextable::align(i = 1, align = "left", part = "header") |>
+  flextable::set_table_properties(layout = "autofit", width = 1)
+
+biomarker_demographics_ft
+```
+
+\newpage
+
+```{r}
+#| label: supplemental-toolbox
+
+instrument_table(
+  "Toolbox",
+  paste0(
+    "Supplementary Table 11. NIH Toolbox: Within-Group and Between-Group ",
+    "Comparisons, in all and by age group and molecular category"
+  )
+)
+```
+
+\newpage
+
+```{r}
+#| label: supplemental-eye-tracking
+
+instrument_table(
+  "Eye Tracking",
+  paste0(
+    "Supplementary Table 12. Eye Tracking: Within-Group and Between-Group ",
+    "Comparisons, in all and by age group and molecular category"
+  )
+)
+```
+
+\newpage
+
+```{r}
+#| label: supplemental-biomarkers
+
+instrument_table(
+  "Biomarkers",
+  paste0(
+    "Supplementary Table 13. Exploratory Biomarkers: Within-Group and ",
+    "Between-Group Comparisons, in all and by age group and molecular category"
+  )
+)
+```
+
+\newpage
+
+```{r}
+#| label: baseline-iq-demographics
+
+baseline_iq_ft <- baseline_iq_demographics$merged |>
+  gtsummary::as_flex_table() |>
+  flextable::fontsize(size = 6, part = "all") |>
+  flextable::padding(padding = 1, part = "all") |>
+  flextable::autofit() 
+
+baseline_iq_ft <- baseline_iq_ft |>
+  flextable::add_header_row(
+    values = paste0(
+      "Demographic characteristics of the ",
+      "baseline IQ-eligible cohort, overall and by age group."
+    ),
+    colwidths = ncol(baseline_iq_ft$body$dataset),
+    top = TRUE
+  ) |>
+  flextable::fontsize(size = 6, part = "all") |>
+  flextable::align(i = 1, align = "left", part = "header") |>
+  flextable::set_table_properties(layout = "autofit", width = 1)
+
+baseline_iq_ft
+
+# separately, export baseline demographics to word
+# doc <- officer::read_docx(path = "./analyses/landscape_template.docx") |>
+#   flextable::body_add_flextable(baseline_iq_ft)
+# 
+# print(doc, target = "baseline_randomized_cohort.docx")
+```
+

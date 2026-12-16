@@ -1,0 +1,505 @@
+---
+title: "Metformin: Supplemental Analyses"
+subtitle: "Stratified by Age - 6-11 vs 12+"
+date: today
+format: 
+  docx: 
+    fig-dpi: 600
+    reference-doc: landscape_template.docx    
+    echo: false
+editor_options: 
+  chunk_output_type: console
+---
+
+```{r}
+#| label: setup
+#| include: false
+
+devtools::load_all()
+source("./analyses/len_presentation_age6.R")
+source("./analyses/len_presentation_age12.R")
+
+fig_height = 5.9
+fig_width = 7
+
+
+age_label_plot <- cowplot::plot_grid(
+  ggplot2::ggplot(
+    data = NULL, 
+    ggplot2::aes(x = 1, y = 1, label = "Ages 6-11", fontface = "bold")
+  ) +
+    ggplot2::geom_text() + ggplot2::theme_void(),
+  ggplot2::ggplot(
+    data = NULL, 
+    ggplot2::aes(x = 1, y = 1, label = "Ages 12+", fontface = "bold")
+  ) +
+    ggplot2::geom_text() + ggplot2::theme_void(),
+  ncol = 2
+)
+rel_heights <- c(0.1, 1)
+# Narrative
+baseline_nar_axis_label_plot <- ggplot2::ggplot() +
+  ggplot2::aes(
+    x = 0,
+    y = 0,
+    label = "Baseline ELS Narrative\nNumber of Different Words in 50 c-units"
+  ) +
+  ggplot2::geom_text(angle = 90) +
+  ggplot2::theme_void()
+
+delta_nar_axis_label_plot <- ggplot2::ggplot() +
+  ggplot2::aes(
+    x = 0,
+    y = 0,
+    label = "Change in ELS Narrative\nNumber of Different Words in 50 c-units"
+  ) +
+  ggplot2::geom_text(angle = 90) +
+  ggplot2::theme_void()
+# Conversation
+baseline_con_axis_label_plot <- ggplot2::ggplot() +
+  ggplot2::aes(
+    x = 0,
+    y = 0,
+    label = "Baseline ELS Conversation\nNumber of Different Words in 50 c-units"
+  ) +
+  ggplot2::geom_text(angle = 90) +
+  ggplot2::theme_void()
+
+delta_con_axis_label_plot <- ggplot2::ggplot() +
+  ggplot2::aes(
+    x = 0,
+    y = 0,
+    label = "Change in ELS Conversation\nNumber of Different Words in 50 c-units"
+  ) +
+  ggplot2::geom_text(angle = 90) +
+  ggplot2::theme_void()
+
+covar_footnote <- glue::glue(
+  "P-value from linear regression models controlling for site, sex, age (centered), 
+  and nonverbal IQ (centered)."
+) |> 
+  flextable::as_paragraph()
+
+no_covar_footnote <- glue::glue(
+  "P-value from simple linear regression models."
+) |> 
+  flextable::as_paragraph()
+```
+
+Supplemental analyses for Dr Abbeduto.  
+High-resolution copies of each figure are available upon request.
+
+## Baseline Analyses
+
+At baseline, investigate the association between the primary ELS measures 
+(number of different words 50, narrative and conversation) and select language 
+measures, controlling for age (centered), IQ (centered),  sex, and study site.
+
+The results of the relationship between ABC Inappropriate Speech, VAS Language, 
+VABS Receptive, and VABS Expression with the ELS measures are summarized in 
+@tbl-age6-results and @tbl-age12-results; and displayed in @fig-all-nar-results, 
+@fig-all-vabs-nar-results, @fig-all-con-results, and @fig-all-vabs-con-results.
+
+```{r}
+#| label: tbl-age6-results
+#| tbl-cap: "Summary of linear regression models of patients age 6-11 at baseline."
+
+dplyr::bind_rows(
+  summarize_models(
+    model_list = list(age6_nar_abc, age6_nar_vas, 
+                      age6_nar_vabs_recept, age6_nar_vabs_express),
+    outcome = "Narrative"
+  ),
+  summarize_models(
+    model_list = list(age6_con_abc, age6_con_vas, 
+                      age6_con_vabs_recept, age6_con_vabs_express),
+    outcome = "Conversation"
+  )
+) |> 
+  flextable::flextable() |> 
+  flextable::theme_vanilla() |> 
+  flextable::width(j = "ELS Number of Different Words 50", width = 1.2) |> 
+  flextable::width(j = "Est (SE)", width = 1.5) |> 
+  flextable::width(j = c("Statistic", "p-value"), width = 1) |> 
+  flextable::width(j = "Predictor", width = 2) |> 
+  flextable::merge_v(j = "ELS Number of Different Words 50") |> 
+  flextable::footnote(
+    j = "p-value",
+    part = "header",
+    value = covar_footnote
+  )
+```
+
+\
+
+```{r}
+#| label: tbl-age12-results
+#| tbl-cap: "Summary of linear regression models of patients age 12+ at baseline."
+
+dplyr::bind_rows(
+  summarize_models(
+    model_list = list(age12_nar_abc, age12_nar_vas, 
+                      age12_nar_vabs_recept, age12_nar_vabs_express),
+    outcome = "Narrative"
+  ),
+  summarize_models(
+    model_list = list(age12_con_abc, age12_con_vas, 
+                      age12_con_vabs_recept, age12_con_vabs_express),
+    outcome = "Conversation"
+  )
+) |> 
+  flextable::flextable() |> 
+  flextable::theme_vanilla() |> 
+  flextable::width(j = "ELS Number of Different Words 50", width = 1.2) |> 
+  flextable::width(j = "Est (SE)", width = 1.5) |> 
+  flextable::width(j = c("Statistic", "p-value"), width = 1) |> 
+  flextable::width(j = "Predictor", width = 2) |> 
+  flextable::merge_v(j = "ELS Number of Different Words 50") |> 
+  flextable::footnote(
+    j = "p-value",
+    part = "header",
+    value = covar_footnote
+  )
+```
+
+```{r}
+#| label: fig-all-nar-results
+#| fig-cap: "Relationship between selected language scores and ELS NDW50 Narrative."
+#| fig-width: !expr fig_width
+#| fig-height: !expr fig_height
+
+age_nar_plot <- plot_corr_grid(
+  plots = list(age6_nar_abc$Plot2, age12_nar_abc$Plot2,
+               age6_nar_vas$Plot2, age12_nar_vas$Plot2),
+  rel_heights = rel_heights,
+  rel_widths = c(0.1, 1),
+  label_plot = baseline_nar_axis_label_plot,
+  age_label_plot = age_label_plot
+)
+
+if (interactive()) {
+  age_nar_plot +
+    ggview::canvas(width = fig_width, height = fig_height)
+} else {
+  age_nar_plot
+}
+```
+
+```{r}
+#| label: fig-all-vabs-nar-results
+#| fig-cap: "Relationship between selected language scores and ELS NDW50 Narrative."
+#| fig-width: !expr fig_width
+#| fig-height: !expr fig_height
+
+age_nar_vabs_plot <- plot_corr_grid(
+  plots = list(age6_nar_vabs_recept$Plot2, age12_nar_vabs_recept$Plot2,
+               age6_nar_vabs_express$Plot2, age12_nar_vabs_express$Plot2),
+  rel_heights = rel_heights,
+  rel_widths = c(0.1, 1),
+  label_plot = baseline_nar_axis_label_plot,
+  age_label_plot = age_label_plot
+)
+
+if (interactive()) {
+  age_nar_vabs_plot +
+    ggview::canvas(width = fig_width, height = fig_height)
+} else {
+  age_nar_vabs_plot
+}
+
+# cowplot::ggsave2(
+#   plot = age_nar_vabs_plot,
+#   filename = paste0(
+#     "./Len/Baseline/nar_vabs_by_age.jpeg"
+#   ),
+#   width = fig_width,
+#   height = fig_height,
+#   units = "in",
+#   dpi = 600,
+#   device = "jpeg"
+# )
+```
+
+```{r}
+#| label: fig-all-con-results
+#| fig-cap: "Relationship between selected language scores and ELS NDW50 Conversation."
+#| fig-width: !expr fig_width
+#| fig-height: !expr fig_height
+
+age_con_plot <- plot_corr_grid(
+  plots = list(age6_con_abc$Plot2, age12_con_abc$Plot2,
+               age6_con_vas$Plot2, age12_con_vas$Plot2),
+  rel_heights = rel_heights,
+  rel_widths = c(0.1, 1),
+  label_plot = baseline_con_axis_label_plot,
+  age_label_plot = age_label_plot
+)
+
+if (interactive()) {
+  age_con_plot +
+    ggview::canvas(width = fig_width, height = fig_height)
+} else {
+  age_con_plot
+}
+
+```
+
+```{r}
+#| label: fig-all-vabs-con-results
+#| fig-cap: "Relationship between selected language scores and ELS NDW50 Conversation."
+#| fig-width: !expr fig_width
+#| fig-height: !expr fig_height
+
+age_con_vabs_plot <- plot_corr_grid(
+  plots = list(age6_con_vabs_recept$Plot2, age12_con_vabs_recept$Plot2,
+               age6_con_vabs_express$Plot2, age12_con_vabs_express$Plot2),
+  rel_heights = rel_heights,
+  rel_widths = c(0.1, 1),
+  label_plot = baseline_con_axis_label_plot,
+  age_label_plot = age_label_plot
+)
+
+if (interactive()) {
+  age_con_vabs_plot +
+    ggview::canvas(width = fig_width, height = fig_height)
+} else {
+  age_con_vabs_plot
+}
+
+# cowplot::ggsave2(
+#   plot = age_con_vabs_plot,
+#   filename = paste0(
+#     "./Len/Baseline/con_vabs_by_age.jpeg"
+#   ),
+#   width = fig_width,
+#   height = fig_height,
+#   units = "in",
+#   dpi = 600,
+#   device = "jpeg"
+# )
+```
+
+
+## Change in Scores
+
+Investigate the association between the change in primary ELS measures 
+(number of different words 50, narrative and conversation) and the change in 
+select language measures, controlling for age (centered), IQ (centered), sex, and study site.  
+The change was calculated as Week 16 - Week 0.
+
+The results of the relationship between ABC Inappropriate Speech, VAS Language, 
+VABS Receptive, and VABS Expression with the ELS measures are summarized in 
+@tbl-delta-age6-results and @tbl-delta-age12-results; and displayed in @fig-delta-all-nar-results, 
+@fig-delta-all-vabs-nar-results, @fig-delta-all-con-results, and 
+@fig-delta-all-vabs-con-results.
+
+```{r}
+#| label: tbl-delta-age6-results
+#| tbl-cap: "Summary of linear regression models of change in scores for patients age 6-11."
+
+dplyr::bind_rows(
+  summarize_intrxn_models(
+    model_list = list(delta_age6_nar_abc, delta_age6_nar_vas, 
+                      delta_age6_nar_vabs_recept, delta_age6_nar_vabs_express),
+    outcome = "Narrative"
+  ),
+  summarize_intrxn_models(
+    model_list = list(delta_age6_con_abc, delta_age6_con_vas, 
+                      delta_age6_con_vabs_recept, delta_age6_con_vabs_express),
+    outcome = "Conversation"
+  )
+) |> 
+  flextable::flextable() |> 
+  flextable::theme_vanilla() |> 
+  flextable::set_header_labels(
+    values = c(
+      "ELS Number of Different Words 50", "Predictor", 
+      "n", "Est (SE)", "p-value", "n", "Est (SE)", "p-value"
+    )
+  ) |> 
+  flextable::add_header_row(
+    values = c(" ", "Placebo", "Metformin"),
+    colwidths = c(2, 3, 3)
+  ) |> 
+  flextable::width(j = "ELS Number of Different Words 50", width = 1.2) |> 
+  flextable::width(j = c(3, 6), width = 0.5) |> 
+  flextable::width(j = c(4, 7), width = 1.25) |> 
+  flextable::width(j = c(5, 8), width = 0.9) |> 
+  flextable::width(j = "Predictor", width = 1.5) |> 
+  flextable::merge_v(j = "ELS Number of Different Words 50") |> 
+  flextable::footnote(
+    i = 2,
+    j = c(5, 8),
+    part = "header",
+    value = covar_footnote
+  )
+```
+
+\
+
+```{r}
+#| label: tbl-delta-age12-results
+#| tbl-cap: "Summary of linear regression models of change in scores for patients age 12+."
+
+dplyr::bind_rows(
+  summarize_intrxn_models(
+    model_list = list(delta_age12_nar_abc, delta_age12_nar_vas, 
+                      delta_age12_nar_vabs_recept, delta_age12_nar_vabs_express),
+    outcome = "Narrative"
+  ),
+  summarize_intrxn_models(
+    model_list = list(delta_age12_con_abc, delta_age12_con_vas, 
+                      delta_age12_con_vabs_recept, delta_age12_con_vabs_express),
+    outcome = "Conversation"
+  )
+) |> 
+  flextable::flextable() |> 
+  flextable::theme_vanilla() |> 
+  flextable::set_header_labels(
+    values = c(
+      "ELS Number of Different Words 50", "Predictor", 
+      "n", "Est (SE)", "p-value", "n", "Est (SE)", "p-value"
+    )
+  ) |> 
+  flextable::add_header_row(
+    values = c(" ", "Placebo", "Metformin"),
+    colwidths = c(2, 3, 3)
+  ) |> 
+  flextable::width(j = "ELS Number of Different Words 50", width = 1.2) |> 
+  flextable::width(j = c(3, 6), width = 0.5) |> 
+  flextable::width(j = c(4, 7), width = 1.25) |> 
+  flextable::width(j = c(5, 8), width = 0.9) |> 
+  flextable::width(j = "Predictor", width = 1.5) |> 
+  flextable::merge_v(j = "ELS Number of Different Words 50") |> 
+  flextable::footnote(
+    i = 2,
+    j = c(5, 8),
+    part = "header",
+    value = covar_footnote
+  )
+```
+
+```{r}
+#| label: fig-delta-all-nar-results
+#| fig-cap: "Relationship between the change in selected language scores and ELS NDW50 Narrative."
+#| fig-width: !expr fig_width
+#| fig-height: !expr fig_height
+
+delta_age_nar_plot <- plot_corr_grid(
+  plots = list(
+    delta_age6_nar_abc$Plot +
+      ggplot2::theme(axis.title.y = ggplot2::element_blank()), 
+    delta_age12_nar_abc$Plot +
+      ggplot2::theme(axis.title.y = ggplot2::element_blank()),
+    delta_age6_nar_vas$Plot +
+      ggplot2::theme(axis.title.y = ggplot2::element_blank()), 
+    delta_age12_nar_vas$Plot +
+      ggplot2::theme(axis.title.y = ggplot2::element_blank())
+  ),
+  rel_heights = rel_heights,
+  rel_widths = c(0.1, 1),
+  label_plot = delta_nar_axis_label_plot,
+  age_label_plot = age_label_plot
+)
+
+if (interactive()) {
+  delta_age_nar_plot +
+    ggview::canvas(width = fig_width, height = fig_height)
+} else {
+  delta_age_nar_plot
+}
+
+```
+
+```{r}
+#| label: fig-delta-all-vabs-nar-results
+#| fig-cap: "Relationship between the change in selected language scores and ELS NDW50 Narrative."
+#| fig-width: !expr fig_width
+#| fig-height: !expr fig_height
+
+delta_age_nar_plot <- plot_corr_grid(
+  plots = list(
+    delta_age6_nar_vabs_recept$Plot +
+      ggplot2::theme(axis.title.y = ggplot2::element_blank()), 
+    delta_age12_nar_vabs_recept$Plot +
+      ggplot2::theme(axis.title.y = ggplot2::element_blank()),
+    delta_age6_nar_vabs_express$Plot +
+      ggplot2::theme(axis.title.y = ggplot2::element_blank()), 
+    delta_age12_nar_vabs_express$Plot +
+      ggplot2::theme(axis.title.y = ggplot2::element_blank())
+  ),
+  rel_heights = rel_heights,
+  rel_widths = c(0.1, 1),
+  label_plot = delta_nar_axis_label_plot,
+  age_label_plot = age_label_plot
+)
+
+if (interactive()) {
+  delta_age_nar_plot +
+    ggview::canvas(width = fig_width, height = fig_height)
+} else {
+  delta_age_nar_plot
+}
+```
+
+```{r}
+#| label: fig-delta-all-con-results
+#| fig-cap: "Relationship between the change in selected language scores and ELS NDW50 Conversation."
+#| fig-width: !expr fig_width
+#| fig-height: !expr fig_height
+
+delta_age_con_plot <- plot_corr_grid(
+  plots = list(
+    delta_age6_con_abc$Plot +
+      ggplot2::theme(axis.title.y = ggplot2::element_blank()), 
+    delta_age12_con_abc$Plot +
+      ggplot2::theme(axis.title.y = ggplot2::element_blank()),
+    delta_age6_con_vas$Plot +
+      ggplot2::theme(axis.title.y = ggplot2::element_blank()), 
+    delta_age12_con_vas$Plot +
+      ggplot2::theme(axis.title.y = ggplot2::element_blank())
+  ),
+  rel_heights = rel_heights,
+  rel_widths = c(0.1, 1),
+  label_plot = delta_con_axis_label_plot,
+  age_label_plot = age_label_plot
+)
+
+if (interactive()) {
+  delta_age_con_plot +
+    ggview::canvas(width = fig_width, height = fig_height)
+} else {
+  delta_age_con_plot
+}
+```
+
+```{r}
+#| label: fig-delta-all-vabs-con-results
+#| fig-cap: "Relationship between the change in selected language scores and ELS NDW50 Conversation."
+#| fig-width: !expr fig_width
+#| fig-height: !expr fig_height
+
+delta_age_con_plot <- plot_corr_grid(
+  plots = list(
+    delta_age6_con_vabs_recept$Plot +
+      ggplot2::theme(axis.title.y = ggplot2::element_blank()), 
+    delta_age12_con_vabs_recept$Plot +
+      ggplot2::theme(axis.title.y = ggplot2::element_blank()),
+    delta_age6_con_vabs_express$Plot +
+      ggplot2::theme(axis.title.y = ggplot2::element_blank()), 
+    delta_age12_con_vabs_express$Plot +
+      ggplot2::theme(axis.title.y = ggplot2::element_blank())
+  ),
+  rel_heights = rel_heights,
+  rel_widths = c(0.1, 1),
+  label_plot = delta_con_axis_label_plot,
+  age_label_plot = age_label_plot
+)
+
+if (interactive()) {
+  delta_age_con_plot +
+    ggview::canvas(width = fig_width, height = fig_height)
+} else {
+  delta_age_con_plot
+}
+```
